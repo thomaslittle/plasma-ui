@@ -129,7 +129,7 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
 
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
-    let visual = state.motion.slide.wakeup().join(timer.interval.wakeup()).join(timer.alert.wakeup())
+    let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 

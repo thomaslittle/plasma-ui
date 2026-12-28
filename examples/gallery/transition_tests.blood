@@ -81,10 +81,19 @@ test "loop selection and keyboard focus commit before presentation and survive r
             s.motion.advance(mut w,0)
             let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
             assert s.motion.outro && s.motion.slide.value() == 0.0 && s.motion.slide.wakeup().wait_ms(0,50) == 17
+            let knob = sample_id(4).child("outro").child("indicator").child("rail").child("knob")
+            let start = w.rect_of(knob) ?? ui.Rect.zero()
+            assert start.w > 0.0 && s.motion.knob.value() == 0.0
+            s.motion.advance(mut w,62_500_000)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            let middle = w.rect_of(knob) ?? ui.Rect.zero()
+            assert middle.x == start.x+6.0 && s.motion.knob.value() == 0.5
             let name = w.a11y.speak(button)
             assert std.text.contains(name,"Loop outro, switch") && std.text.contains(name,"checked")
             s.motion.advance(mut w,125_000_000)
             assert !(w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle)
+            let end = w.rect_of(knob) ?? ui.Rect.zero()
+            assert end.x == start.x+12.0 && s.motion.knob.wakeup() is .Idle
             assert s.motion.slide.value() == 0.5 && w.a11y.speak(button) == name
             assert w.focused() == button && w.focus_visible()
             w.input_with(mut s,.Key { key: .Enter },draw,on)
@@ -124,6 +133,7 @@ test "a mode change settles a live slide and navigation disarms the demo" {
         let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
         assert s.motion.mode == i && w.focused() == plasma.segment_id(prefs,i)
         assert w.motion.pref == s.motion.preference() && w.focus_visible()
+        assert s.motion.knob.value() == 1.0 && s.motion.knob.wakeup() is .Idle
         assert s.motion.slide.value() == 1.0 && s.motion.slide.wakeup().wait_ms(125_000_001,90) == 90
     }
     for step in 0..3u64 {

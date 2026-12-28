@@ -663,6 +663,14 @@ Use normalized `f32` values. Horizontal bars grow to the right and vertical bars
 
 Supply a label and formatted value for a read-only graphic with a range mark. Leave them out for decorative channels that share an accessible summary. Neither form requests focus, handles input or announces samples as a live region. The application owns sample timing, normalization, smoothing, peak decay and redraws. See [the local meter trial](slider.md#level-indicators). A read-only measurement has no indeterminate loading state.
 
+## Switch motion
+
+Open **Switch → Motion** and change **Loop outro**. The switch reports its new checked state immediately. The knob travels over 125 ms while the loop region moves over 250 ms. Reduced and instant preferences settle both immediately.
+
+To animate a switch, initialize `Transition.rest(checked)`, advance it with `.Control`, the user's motion preference and monotonic nanoseconds, then pass `position: .Some(knob.value())` in `SwitchSpec`. Invalidate when the value changes and join `knob.wakeup()` with the host's other deadlines, including on the first tick. Omit the position for immediate changes. Values clamp to the rail and nonfinite positions fall back to the checked endpoint.
+
+See the [gallery](../examples/gallery/motion.blood) and [geometry and accessibility tests](../examples/gallery/transition_tests.blood).
+
 ## Controlled Toggle
 
 The [local Toggle trial](slider.md#mute-toggle) shares the Slider gallery page. The application owns a boolean and decides how to update it. Changing the label to describe the opposite action would change the accessible name. Keep it stable, using the optional name to distinguish repeated buttons.

@@ -333,6 +333,9 @@ pub fn setting_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, 
 
 @derive(Copy)
 pub struct SwitchSpec {
+    /// Optional presentation value from Transition.value(). The checked
+    /// state always controls the accessible value, color and interaction.
+    position: Option<f32> = .None
     checked: bool = false
     disabled: bool = false
     height: f32 = 0.0
@@ -368,7 +371,10 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, key: str, label: str, detail: str, s
             let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ink(if checked { p.active_thumb } else { p.thumb })) })
             v.row("rail",ui.Box { w: .Fixed(30.0), h: .Fixed(18.0), style: rail,
                 pad: ui.Insets.all(2.0), align: .Center }) { mut v =>
-                if checked { v.space() }
+                let offset = if spec.position is .Some(x) && std.f32.is_finite(x) {
+                    12.0*std.num.max<f32>(0.0,std.num.min<f32>(1.0,x))
+                } else if checked { 12.0f32 } else { 0.0f32 }
+                if offset > 0.0 { v.spacer("travel",.Fixed(offset),.Fixed(1.0)) }
                 v.rect("knob",ui.Box { w: .Fixed(14.0), h: .Fixed(14.0), style: knob })
             }
         }

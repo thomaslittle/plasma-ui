@@ -4,6 +4,7 @@ pub struct MotionDemo {
     active: bool = false
     outro: bool = false
     mode: u64 = 0
+    knob: plasma.Transition = plasma.Transition.rest(false)
     slide: plasma.Transition = plasma.Transition.rest(false)
 }
 
@@ -16,6 +17,7 @@ fn MotionDemo.preference(m: MotionDemo) -> ui.MotionPref {
 pub fn MotionDemo.advance(mut m: MotionDemo, mut scene: ui.Scene<Msg>, now: u64) {
     let pref = m.preference()
     if scene.motion.pref != pref { scene.prefer(pref) }
+    if m.active && m.knob.advance(m.outro,.Control,pref,now) { scene.invalidate() }
     if m.active && m.slide.advance(m.outro,.Panel,pref,now) { scene.invalidate() }
 }
 
@@ -60,7 +62,8 @@ fn motion_example(m: MotionDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: 
         v.space()
         v.text("time",if m.mode == 0 { "250 ms" } else { "0 ms" },note)
     }
-    plasma.setting_row(mut v,"outro","Loop outro","Switch off to loop the intro.",m.outro,0.0,p,.Outro)
+    plasma.switch_row(mut v,"outro","Loop outro","Switch off to loop the intro.",
+        plasma.SwitchSpec { checked: m.outro, position: .Some(m.knob.value()) },p,.Outro)
     waveform(mut v,p,width,m.slide.value())
     v.row("legend",ui.Box {}) { mut v =>
         v.decorative()
