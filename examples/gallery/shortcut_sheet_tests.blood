@@ -21,7 +21,7 @@ test "shortcut sheet filters groups, keys and spoken names without making comman
             let last = body.child("entry3")
             assert s.root.depth() == 1 && w.focused() == field
             assert std.text.contains(w.a11y.speak(field),"Filter shortcuts")
-            assert std.text.contains(w.a11y.speak(last.child("keys")),"Control W")
+            assert std.text.contains(w.a11y.speak(last.child("cap").child("keys")),"Control W")
             assert std.text.contains(w.a11y.speak(first.child("command")),"Next control")
             w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
             sheet_step(mut w,s)
@@ -29,6 +29,12 @@ test "shortcut sheet filters groups, keys and spoken names without making comman
             w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
             sheet_step(mut w,s)
             assert w.focused() == field
+            assert gallery.dialog_key(mut s,mut w,.PageDown,ui.Mods {})
+            sheet_step(mut w,s)
+            assert w.scroll_of(body) > 0.0
+            assert gallery.dialog_key(mut s,mut w,.PageUp,ui.Mods {})
+            sheet_step(mut w,s)
+            assert w.scroll_of(body) == 0.0
             w.input_with(mut s,.Commit { text: "  WoRkSpace " },gallery.draw,gallery.on)
             sheet_step(mut w,s)
             assert w.a11y.node(body.child("group0")) is .None && w.a11y.node(first.child("command")) is .None

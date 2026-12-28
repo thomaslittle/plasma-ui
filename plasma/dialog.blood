@@ -7,6 +7,7 @@ pub struct Dialog {
     description: str = ""
     width: f32 = 368.0
     max_height: f32 = 0.0
+    body_padding: ui.Insets = ui.Insets { top: 3.0, bottom: 3.0, left: 3.0, right: 3.0 }
     outside: bool = true
     escape: bool = true
 }
@@ -42,7 +43,7 @@ pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal
         let hint = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
         v.text_box("dialog-description",d.description,.Fill,.Hug,hint)
     }
-    let viewport = v.open_scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap, pad: ui.Insets.all(3.0) })
+    let viewport = v.open_scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap, pad: d.body_padding })
     defer v.end(move viewport)
     body(mut v)
     true

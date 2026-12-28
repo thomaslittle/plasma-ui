@@ -271,7 +271,7 @@ See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) 
 
 ## Shortcut sheet
 
-Open **Focus trap → Search shortcuts** in the gallery. Type `workspace` for a group, `close` for a command or `Control W` for the spoken form of a key combination. Tab cycles between the filter and Close. Escape returns to the button.
+Open **Focus trap → Search shortcuts** in the gallery. Type `workspace` for a group, `close` for a command or `Control W` for the spoken form of a key combination. Page Down and Page Up scroll through the list. Tab cycles between the filter and Close. Escape returns to the button.
 
 [ShortcutSheet](../plasma/shortcut_sheet.blood) displays a reference. Use [keyboard navigation](keyboard.md) to handle the shortcuts themselves. Keep each group's entries together in display order. An empty group omits its heading. Supply the visible keys in platform order and set `spoken` when symbols or abbreviations need explaining.
 
@@ -287,7 +287,7 @@ let _ = sheet.dialog.render(mut v,root,portal,"reference",p,words,
 }
 ```
 
-Follow the [Dialog](#dialog) entry and dismissal steps. Use `plasma.shortcut_filter_id(owner.id())` for initial focus. Include that field and `plasma.focus_close_id(owner.id())` in the focus order. Store the query in the host, ignore edits from a dismissed scope and clear it on close. Filtering ignores case and surrounding spaces. An empty query shows all entries.
+Follow the [Dialog](#dialog) entry and dismissal steps. The sheet sets `Dialog.body_padding` to align its rows with the title. Route Page Up and Page Down through `plasma.dialog_page`. Use `plasma.shortcut_filter_id(owner.id())` for initial focus. Include that field and `plasma.focus_close_id(owner.id())` in the focus order. Store the query in the host, ignore edits from a dismissed scope and clear it on close. Filtering ignores case and surrounding spaces. An empty query shows all entries.
 
 Localize `sheet.dialog.title`, `sheet.filter`, the entries and the [Labels](../plasma/localization.blood) values for Close and no matches. See the [gallery host](../examples/gallery/focus.blood) and [interaction tests](../examples/gallery/shortcut_sheet_tests.blood).
 

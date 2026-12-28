@@ -10,13 +10,13 @@ pub struct ShortcutEntry {
 }
 
 pub struct ShortcutSheet {
-    dialog: Dialog = Dialog { title: "Keyboard shortcuts", width: 468.0 }
+    dialog: Dialog = Dialog { title: "Keyboard shortcuts", width: 428.0, max_height: 418.0, body_padding: ui.Insets { top: 10.0 } }
     filter: str = "Filter shortcuts"
 }
 
 /// Include this and focus_close_id(owner) in the dialog's focus order.
 pub fn shortcut_filter_id(owner: ui.Id) -> ui.Id {
-    dialog_body(owner).child("filter").child("input")
+    dialog_body(owner).child("filter")
 }
 
 priv fn shortcut_matches(entry: ShortcutEntry, needle: str) -> bool {
@@ -30,13 +30,16 @@ priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEn
     let needle = std.text.lower(query.trim())
     let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.muted)
     let label = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
-    let key = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.accent)
+    let key = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.muted)
+    let cap = v.style(ui.Style { bg: .Some(ink(p.control)), border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke,
+        radius: p.tokens.corners.control })
     let last = entries.len()
     for i in 0..entries.len() {
         let entry = entries[i]
         if !shortcut_matches(entry,needle) { continue }
         if last == entries.len() || entries[last].group != entry.group {
             if entry.group.len != 0 {
+                if last != entries.len() { v.spacer("gap${i}",.Fill,.Fixed(p.metrics().stack)) }
                 v.text_box("group${i}",entry.group,.Fill,.Hug,heading)
                 v.describe_heading()
             }
@@ -44,8 +47,11 @@ priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEn
         last = i
         v.row("entry${i}",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
             v.text_box("command",entry.command,.Fill,.Hug,label)
-            v.text_box("keys",entry.keys,.Fill,.Hug,key)
-            if entry.spoken.len != 0 { v.describe(0u8,entry.spoken) }
+            v.col("cap",ui.Box { w: .Hug, max_w: 160.0, style: cap,
+                pad: ui.Insets.xy(p.tokens.space.related,p.tokens.space.mini) }) { mut v =>
+                v.text_box("keys",entry.keys,.Hug,.Hug,key)
+                if entry.spoken.len != 0 { v.describe(0u8,entry.spoken) }
+            }
         }
     }
     if last == entries.len() {
@@ -58,6 +64,8 @@ priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEn
 @inline
 pub fn ShortcutSheet.body<Msg>(sheet: ShortcutSheet, mut v: ui.View<Msg>, p: Palette, words: Labels,
     entries: [ShortcutEntry], query: str, edit: |move str| -> Msg) {
-    words.field(mut v,"filter",sheet.filter,query,.None,p,{ move text => edit(move text) })
+    let style = field_style(mut v,p)
+    v.field("filter",sheet.filter,query,ui.FieldSpec { style, h: .Fixed(p.metrics().control) },
+        { move text => edit(move text) })
     shortcut_rows(mut v,p,entries,query,words.empty)
 }

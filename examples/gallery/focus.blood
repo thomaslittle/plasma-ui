@@ -161,7 +161,14 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
             plasma.ShortcutEntry { group: "Navigation", command: "Next control", keys: "Tab" },
             plasma.ShortcutEntry { group: "Navigation", command: "Previous control", keys: "Shift+Tab", spoken: "Shift Tab" },
             plasma.ShortcutEntry { group: "Workspace", command: "New tab", keys: "Ctrl+T", spoken: "Control T" },
-            plasma.ShortcutEntry { group: "Workspace", command: "Close tab", keys: "Ctrl+W", spoken: "Control W" }
+            plasma.ShortcutEntry { group: "Workspace", command: "Close tab", keys: "Ctrl+W", spoken: "Control W" },
+            plasma.ShortcutEntry { group: "Workspace", command: "Reopen tab", keys: "Ctrl+Shift+T", spoken: "Control Shift T" },
+            plasma.ShortcutEntry { group: "Workspace", command: "New window", keys: "Ctrl+N", spoken: "Control N" },
+            plasma.ShortcutEntry { group: "Editing", command: "Undo", keys: "Ctrl+Z", spoken: "Control Z" },
+            plasma.ShortcutEntry { group: "Editing", command: "Cut", keys: "Ctrl+X", spoken: "Control X" },
+            plasma.ShortcutEntry { group: "Editing", command: "Copy", keys: "Ctrl+C", spoken: "Control C" },
+            plasma.ShortcutEntry { group: "Editing", command: "Paste", keys: "Ctrl+V", spoken: "Control V" },
+            plasma.ShortcutEntry { group: "Editing", command: "Select all", keys: "Ctrl+A", spoken: "Control A" }
         ]
         let host = plasma.Portal { host: ui.key("shell"), origin: sample_id(FOCUS).child("reference"), owner }
         let _ = sheet.dialog.render(mut v,root,host,"reference",p,plasma.Labels {},
@@ -323,6 +330,11 @@ fn focus_tip(root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
 /// Include offscreen actions in the keyboard order of the long example.
 pub fn dialog_key(mut s: State, mut scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let owner = s.root.current()
+    if owner.id() == ui.key("shell").child("reference") && !mods.ctrl && !mods.cmd && !mods.opt && !mods.shift &&
+        (key is .PageUp || key is .PageDown) {
+        let _ = plasma.dialog_page(mut scene,s.root,owner,key is .PageUp)
+        return true
+    }
     if !s.focus.workspace || owner.id() != ui.key("shell").child("detail") || mods.ctrl || mods.cmd || mods.opt { return false }
     if key is .Tab {
         let body = plasma.dialog_body(owner.id())
