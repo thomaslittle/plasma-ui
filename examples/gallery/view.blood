@@ -260,6 +260,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                     else if s.page == FOCUS { focus_example(s.focus,s.root,mut v,p) }
                     else if s.page == OVERLAY { overlay_preview(s,mut v,p,inner) }
                     else { examples(s,mut v,p,inner) }
+                    if s.page == 6 { sorted_jobs(s,mut v,p) }
                 }
             }
         }

@@ -7,6 +7,7 @@ pub const FOCUS: u64 = 11
 pub const OVERLAY: u64 = 10
 
 pub enum Msg {
+    TableCell(u64), JobSort(u64),
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
     Tabs(plasma.NavEvent), TabsActivation,
     Motion, MotionMode(u64), Outro,
@@ -35,6 +36,8 @@ pub fn SourceSettings.issue(s: SourceSettings) -> str {
 }
 
 pub struct State {
+    job_sort: plasma.TableSort = plasma.TableSort { column: 0 }
+    job: Option<u64> = .None
     root: plasma.RootView = plasma.RootView.new(ui.key("gallery"))
     ui_scale: f32 = 1.0
     motion: MotionDemo = MotionDemo {}
@@ -135,9 +138,10 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
+        .JobSort(i) => if s.page == 6 && i < 3 { s.job_sort = s.job_sort.choose(i) }
         .Tabs(_) => ()
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
-        .ShortcutQuery(_,_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .TableCell(_) | .ShortcutQuery(_,_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }

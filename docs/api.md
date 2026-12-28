@@ -1005,6 +1005,18 @@ plasma.confirmation(mut v, "review", plasma.Confirmation {
 }, p, .Cancel, .Accept)
 ```
 
+## Table
+
+Use `plasma.table` for small, read-only grids. See the [Status gallery sample](../examples/gallery/table.blood). Give each `TableColumn` a title and optional `.Start`, `.Center` or `.End` alignment. The flat slice contains row-major values. Empty columns draw nothing and an incomplete final row has no phantom targets.
+
+Route the callback index to `cmds.focus(plasma.table_cell_id(id, columns.len(), index))` using the actual table ID. Arrow keys move between adjacent cells. Home and End stay in the current row. Each cell exposes its header, value and row position through a focusable button. This fallback does not supply native table semantics. The application owns the data and should restore focus after a changing row order.
+
+## Data Table
+
+Pass `plasma.data_table` an ordered rectangular slice, `TableSort`, a displayed row selection and a body height. The first callback requests a column sort. The second selects a displayed cell, including during arrow navigation. Focus `table_cell_id(owner.child("rows"), count, index)` and preserve the selected source key across sorts.
+
+`TableSort.choose` toggles the current column or starts another in ascending order. `order` returns a stable lexicographic permutation for small complete datasets. Cache it when the input changes. Use a domain comparator for numeric values and dates. The [Status example](../examples/gallery/table.blood) uses zero-padded counts. For an empty slice, the caller supplies the message.
+
 ## Migrating from 0.1.0
 
 The original helper signatures remain available. The larger palette is borrowed and no longer derives `Copy`. Use `.clone()` when taking a second owned copy. Exhaustive matches on `Action` need the new Warning arm. The original regular button height was 27 points. The local [density pass](density.md) uses 28 points for Regular and retains 24 for Compact. The unit of distribution is the complete `plasma` folder with its manifest.

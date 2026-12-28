@@ -1,0 +1,19 @@
+namespace gallery
+
+const JOBS: [str;9] = ["Archive","Ready","128","Export","Active","024","Index","Queued","006"]
+
+fn sorted_jobs(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let rows = s.job_sort.order(3,JOBS)
+    let values: Vec<str> = []
+    let selected: Option<u64> = .None
+    for i in 0..rows.len() {
+        if s.job == .Some(rows[i]) { selected = .Some(i) }
+        for j in 0..3u64 { values.push(JOBS[rows[i]*3+j].clone()) }
+    }
+    plasma.data_table(mut v,"jobs",[
+        plasma.TableColumn { title: "Job" },
+        plasma.TableColumn { title: "State",align: .Center },
+        plasma.TableColumn { title: "Files",align: .End }
+    ],values.view_of(),p,s.job_sort,selected,p.metrics().control*3.0,"No jobs",
+        { i => .JobSort(i) },{ i => .TableCell(i) })
+}

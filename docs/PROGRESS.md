@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
+**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 31 partial · 96 missing
 
 **In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
 
@@ -213,7 +213,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 1/30 | 9 | 20 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 0/4 | 0/17 | 9 | 8 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 3 | 19 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 4 | 14 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 6 | 12 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
 

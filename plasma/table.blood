@@ -1,0 +1,133 @@
+namespace plasma
+
+/// Columns share available width. Start and End follow the reading direction.
+@derive(Copy)
+pub enum TableAlign { Start, Center, End }
+
+pub struct TableColumn {
+    title: str
+    align: TableAlign = .Start
+}
+
+/// A row-major index in the data, excluding headings.
+pub fn table_cell_id(table: ui.Id, columns: u64, index: u64) -> ui.Id {
+    if columns == 0 { return table }
+    table.index(index/columns).index(index%columns).child("cell")
+}
+
+/// Small rectangular tables. A partial last row has no invented cells.
+/// Consumers focus table_cell_id on receiving pick. Rows need no local state.
+pub fn table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], cells: [str],
+    p: Palette, pick: |u64| -> Msg) {
+    let n = columns.len()
+    if n == 0 { return }
+    let m = p.metrics()
+    let head = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_SEMIBOLD,p.muted)
+    let header = v.style(ui.Style { bg: .Some(ink(p.control)),radius: p.tokens.corners.row })
+    let padding = ui.Insets.xy(m.action_pad,0.0)
+    v.col(key,ui.Box { gap: p.tokens.space.seam }) { mut v =>
+        v.row("head",ui.Box { h: .Fixed(m.control),style: header }) { mut v =>
+            for j in 0..n {
+                let box = ui.Box { w: .Fill,h: .Fill,align: .Center,pad: padding,
+                    justify: match columns[j].align { .Start => .Start, .End => .End, .Center => .Center } }
+                v.row_ix(j,box) { mut v =>
+                    v.text("title",columns[j].title,head)
+                    v.describe_heading()
+                }
+            }
+        }
+        table_rows(mut v,columns,cells,p,.None,pick)
+    }
+}
+
+priv fn table_rows<Msg>(mut v: ui.View<Msg>, columns: [TableColumn], cells: [str], p: Palette,
+    selected: Option<u64>, pick: |u64| -> Msg) {
+    let n = columns.len()
+    let m = p.metrics()
+    let padding = ui.Insets.xy(m.action_pad,0.0)
+    let accent = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.accent)
+    let count = cells.len()
+    let rows = count/n + (if count%n == 0 { 0u64 } else { 1u64 })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let target = v.style(ui.Style { font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
+        hover_bg: .Some(ink(p.hover)),border_w: p.tokens.interaction.stroke,
+        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.row })
+    for i in 0..rows {
+        v.row_ix(i,ui.Box { h: .Fixed(m.control) }) { mut v =>
+            for j in 0..n {
+                let at = i*n+j
+                if at >= count { v.spacer("blank${j}",.Fill,.Fill); continue }
+                let name = "${columns[j].title}, ${cells[at]}"
+                v.stack_ix(j,ui.Box { w: .Fill,h: .Fill }) { mut v =>
+                    v.button_box("cell",name,.Fill,.Fill,target,pick(at))
+                    v.describe(if selected == .Some(i) { ui.SELECTED | ui.SELECTABLE } else { 0u8 },"${i+1} / ${rows}")
+                    let prev = if j > 0 { at-1 } else { at }
+                    let next = if j+1 < n && at+1 < count { at+1 } else { at }
+                    v.on_key(.Left,ui.Mods {},pick(if v.rtl() { next } else { prev }))
+                    v.on_key(.Right,ui.Mods {},pick(if v.rtl() { prev } else { next }))
+                    if i > 0 { v.on_key(.Up,ui.Mods {},pick(at-n)) }
+                    if at+n < count { v.on_key(.Down,ui.Mods {},pick(at+n)) }
+                    v.on_key(.Home,ui.Mods {},pick(i*n))
+                    v.on_key(.End,ui.Mods {},pick(std.num.min<u64>((i+1)*n,count)-1))
+                    v.row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,pad: padding,
+                        justify: match columns[j].align { .Start => .Start, .End => .End, .Center => .Center } }) { mut v =>
+                        v.decorative()
+                        v.text("value",cells[at],if selected == .Some(i) { accent } else { text })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub struct TableSort { column: u64, descending: bool = false }
+
+pub fn TableSort.choose(s: TableSort, column: u64) -> TableSort {
+    TableSort { column,descending: s.column == column && !s.descending }
+}
+
+/// Source rows, in display order. Ties keep their input order in either direction.
+/// Prepare on data or sorting changes, outside the view.
+pub fn TableSort.order(s: TableSort, columns: u64, cells: [str]) -> Vec<u64> {
+    let result: Vec<u64> = []
+    if s.column >= columns || cells.len()%columns != 0 { return move result }
+    for row in 0..(cells.len()/columns) {
+        result.push(row)
+        let at = row
+        while at > 0 {
+            let old = result[at-1]
+            let left = cells[old*columns+s.column]
+            let right = cells[row*columns+s.column]
+            if (s.descending && left >= right) || (!s.descending && left <= right) { break }
+            result[at] = old
+            at -= 1
+        }
+        result[at] = row
+    }
+    move result
+}
+
+/// Headers stay outside the scrolling body. Selected is a displayed row.
+pub fn data_table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], cells: [str], p: Palette,
+    sort: TableSort, selected: Option<u64>, height: f32, empty: str, choose: |u64| -> Msg, pick: |u64| -> Msg) {
+    if columns.len() == 0 { return }
+    let m = p.metrics()
+    let label = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.col(key,ui.Box { gap: p.tokens.space.seam }) { mut v =>
+        v.row("head",ui.Box { h: .Fixed(m.control) }) { mut v =>
+            for i in 0..columns.len() {
+                let active = i == sort.column
+                let arrow = if !active { "" } else if sort.descending { " ↓" } else { " ↑" }
+                button_with(mut v,"column${i}","${columns[i].title}${arrow}",ButtonSpec { width: .Fill },p,choose(i))
+                if active { v.describe(0u8,if sort.descending { "Descending" } else { "Ascending" }) }
+            }
+        }
+        if cells.len() == 0 { v.text("empty",empty,label) }
+        else {
+            v.scroll("rows",ui.Box { h: .Fixed(std.num.max<f32>(height,m.control)) }) { mut v =>
+                table_rows(mut v,columns,cells,p,selected,pick)
+            }
+        }
+    }
+}
