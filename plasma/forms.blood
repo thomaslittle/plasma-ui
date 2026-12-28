@@ -7,8 +7,15 @@ pub fn Palette.tone(p: Palette, tone: Tone) -> u32 {
     match tone { .Info => p.accent, .Success => p.success, .Warning => p.warning, .Error => p.error }
 }
 
-pub fn card_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
-    v.style(p.tokens.elevation.card.apply(ui.Style { bg: .Some(ink(p.surface)), radius: p.tokens.corners.panel }))
+/// A card surface that callers can extend with hover or clipping behavior.
+pub fn card_surface(p: Palette, edge: Option<ui.Color> = .None) -> ui.Style {
+    let width = if edge is .Some(_) { p.tokens.interaction.stroke } else { 0.0f32 }
+    p.tokens.elevation.card.apply(ui.Style { bg: .Some(ink(p.surface)), radius: p.tokens.corners.panel,
+        border: edge, border_w: width })
+}
+
+pub fn card_style<Msg>(mut v: ui.View<Msg>, p: Palette, edge: Option<ui.Color> = .None) -> ui.StyleId {
+    v.style(card_surface(p,edge))
 }
 
 pub enum FieldNote { None, Help(str), Error(str) }

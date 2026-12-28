@@ -1,0 +1,28 @@
+namespace gallery.tests
+
+test "a card edge follows the local stroke and leaves the surface and elevation intact" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let base = plasma.Theme { mode, density }.palette()
+            let shadow = plasma.Shadow { blur: 8.0, dy: 3.0, alpha: 0.2 }
+            let p = base.with_tokens(plasma.Tokens {
+                elevation: plasma.Elevation { card: shadow }, corners: plasma.Corners { panel: 9.0 },
+                interaction: plasma.Interaction { stroke: 2.0 } })
+            let v = ui.View.new<u64>(8,160.0,80.0)
+            let bare = plasma.card_style(mut v,p)
+            let edge = plasma.ink(p.outline)
+            let framed = plasma.card_style(mut v,p,.Some(edge))
+            v.rect("bare",ui.Box { style: bare })
+            v.rect("framed",ui.Box { style: framed })
+            let a = v.decl.style_of(0)
+            let b = v.decl.style_of(1)
+            assert a.border is .None && a.border_w == 0.0
+            assert b.border == .Some(edge) && b.border_w == 2.0
+            assert a.bg == .Some(plasma.ink(p.surface)) && b.bg == a.bg
+            assert a.radius == 9.0 && b.radius == a.radius
+            assert b.shadow_blur == 8.0 && b.shadow_dy == 3.0 && b.shadow_alpha == 0.2
+            let clear = plasma.card_surface(p,.Some(ui.Color.clear()))
+            assert clear.border == .Some(ui.Color.clear()) && clear.border_w == 2.0
+        }
+    }
+}
