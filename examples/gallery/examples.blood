@@ -37,7 +37,9 @@ priv fn example_code(mut v: ui.View<Msg>, page: u64, mono: ui.StyleId) {
             "plasma.status(mut v, \"state\", label, color)",
             "",
             "// After the scene updates",
-            "let event = live.observe(.Status, label)"
+            "let event = live.observe(.Status, label)",
+            "plasma.badge(mut v, \"new\", \"New\", spec, p)",
+            "plasma.tag(mut v, \"mine\", \"Mine\", spec, p, msg)"
         ],mono)
         7 => lines(mut v,[
             "plasma.search_select_editor(",
@@ -157,11 +159,14 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
             5 => if s.typography.open { typography_example(s.typography,mut v,p) } else { plasma.field(mut v,"name","Source name",s.value,
                 if s.value.trim().len == 0 { .Error(REQUIRED_NAME) } else { .Help("Use the same name in OBS.") },
                 p,{ move text => .Edit(move text) }) }
-            6 => v.row("statuses",ui.Box { align: .Center }) { mut v =>
-                let color = match s.phase { 0 => p.success, 1 => p.warning, _ => p.muted }
-                plasma.status(mut v,"state",s.connection(),color,p)
-                v.space()
-                plasma.button(mut v,"cycle","Next state",.Normal,p,.Cycle)
+            6 => {
+                v.row("statuses",ui.Box { align: .Center }) { mut v =>
+                    let color = match s.phase { 0 => p.success, 1 => p.warning, _ => p.muted }
+                    plasma.status(mut v,"state",s.connection(),color,p)
+                    v.space()
+                    plasma.button(mut v,"cycle","Next state",.Normal,p,.Cycle)
+                }
+                badge_example(s.tags,mut v,p)
             }
             7 => if s.language.active { language_example(s,mut v,p) } else {
                 space.adaptive(mut v,"choices",flow) { mut v,axis =>

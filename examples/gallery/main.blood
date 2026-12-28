@@ -55,6 +55,14 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
             .Pick(_) | .Close => cmds.focus(plasma.select_trigger_id(id))
         }
     }
+    // A removed tag hands focus to its neighbour.
+    if msg is .Tags(.Remove(i)) && s.page == 6 {
+        let row = sample_id(6).child("tags")
+        match s.tags.neighbour(i) {
+            .Some(n) => cmds.focus(plasma.tag_remove_id(row.child(TAGS[n])))
+            .None => cmds.focus(row.child("restore"))
+        }
+    }
     if s.page == OVERLAY {
         let demo = body_id(OVERLAY).child("demo")
         if msg is .Configure && !s.running { cmds.focus(demo.child("name").child("input")) }

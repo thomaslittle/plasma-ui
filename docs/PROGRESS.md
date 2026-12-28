@@ -4,7 +4,7 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-27** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 29 partial · 98 missing
+**Measured on 2026-12-28** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 31 partial · 96 missing
 
 **In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
 
@@ -59,6 +59,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Added `badge`, `count_badge`, `tag` and `removable_tag`. Badge and Tag move from MISSING to PARTIAL; native screen-reader reading is not checked. | [Badge and Tag](api.md#badge-and-tag), `examples/gallery/badge_tests.blood` |
 | 2026-12-27 | Alert Dialog closed milestone 2.3. The audit moved from 25 HAVE / 30 PARTIAL / 98 MISSING to 26 / 29 / 98, and from 7 to 8 of 36 complete milestones. Both Blood versions passed the gallery and Orca checks. Tooltip starts 2.4. | [Release probes](alert-dialog.md#release-probes), [compatibility](alert-dialog.md#compatibility) |
 | 2026-12-27 | Rejected Unicode whitespace-only alert labels. All 164 gallery tests passed. Checked cancel-first focus, pending cancellation, failure, Retry and focus return in private windows. Orca and independent AT-SPI checks passed. | [Controller](alert-dialog.md#controller-checks), [private checks](alert-dialog.md#private-gallery), [screenshots](screenshots/README.md#alert-dialog) |
 | 2026-12-27 | Published Plasma UI under the MIT License and updated the guides to match. No capability status changed. | [License](../LICENSE) |
@@ -210,7 +211,7 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 |---|---:|---:|---:|---:|
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
 | [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 3/5 | 10/16 | 0 | 6 |
-| [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 1/30 | 9 | 20 |
+| [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 1/30 | 11 | 18 |
 | [4. Editing and forms](PARITY.md#4-editing-and-forms) | 0/4 | 0/17 | 9 | 8 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 3 | 19 |
 | [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 4 | 14 |

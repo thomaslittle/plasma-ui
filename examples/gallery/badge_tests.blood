@@ -1,0 +1,209 @@
+namespace gallery.tests
+
+priv fn tags() -> ui.Id { gallery.sample_id(6).child("tags") }
+priv fn badges() -> ui.Id { gallery.sample_id(6).child("badges") }
+
+test "badges read their text or given name and take no focus" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: 6, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let fresh = badges().child("new").child("label")
+            let unread = badges().child("unread").child("label")
+            assert std.text.contains(w.a11y.speak(fresh),"New")
+            assert std.text.contains(w.a11y.speak(unread),"3 unread messages")
+            assert w.control(fresh) is .None
+            let r = w.rect_of(badges().child("new")) ?? ui.Rect.zero()
+            assert r.h == (if compact { 16.0f32 } else { 20.0f32 }) && r.w >= r.h
+        }
+    }
+}
+
+test "a count above the limit is shortened and zero draws nothing" {
+    let s = gallery.State { page: 6 }
+    let w = ui.Scene.new<gallery.Msg>(640.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    w.input_with(mut s,.Activate { id: badges().child("count") },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.tags.unread == 120
+    assert std.text.contains(w.a11y.speak(badges().child("unread").child("label")),"120 unread messages")
+    w.input_with(mut s,.Activate { id: badges().child("count") },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.tags.unread == 0 && w.rect_of(badges().child("unread")) is .None
+}
+
+test "a filter tag toggles by key and says it is selected" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: 6, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            let id = plasma.tag_id(tags().child("filter"))
+            let mark = tags().child("filter").child("mark").child("line")
+            assert w.rect_of(mark) is .None && !std.text.contains(w.a11y.speak(id),", selected")
+            w.input_with(mut s,.Focus(id),gallery.draw,gallery.on)
+            w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert s.tags.filter && w.focused() == id && w.focus_visible()
+            assert std.text.contains(w.a11y.speak(id),"selected") && w.rect_of(mark) is .Some(_)
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET
+        }
+    }
+}
+
+test "removing a tag by Enter, Delete or Backspace moves focus to a neighbour" {
+    let s = gallery.State { page: 6 }
+    let w = ui.Scene.new<gallery.Msg>(640.0,470.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    let draft = plasma.tag_remove_id(tags().child("draft"))
+    let review = plasma.tag_remove_id(tags().child("review"))
+    let urgent = plasma.tag_remove_id(tags().child("urgent"))
+    assert w.a11y.speak(review) == "Remove review, button"
+    let r = w.rect_of(review) ?? ui.Rect.zero()
+    assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET
+    w.input_with(mut s,.Focus(review),gallery.draw,gallery.on)
+    w.input_with(mut s,.Key { key: .Delete },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.tags.removed[1] && w.focused() == urgent
+    w.input_with(mut s,.Key { key: .Backspace },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.tags.removed[2] && w.focused() == draft
+    w.input_with(mut s,.Key { key: .Enter },gallery.draw,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+    assert s.tags.removed[0] && w.focused() == tags().child("restore")
+    assert w.focus_visible() && w.rect_of(draft) is .None
+}
+
+priv fn labels_sample(on: bool, mut v: ui.View<bool>) {
+    let p = plasma.Palette {}
+    v.row("labels",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
+        plasma.badge(mut v,"state","Ready",plasma.BadgeSpec { color: .Success },p)
+        plasma.count_badge(mut v,"unread",3,99,plasma.BadgeSpec { solid: true },p,"3 unread messages")
+        plasma.tag(mut v,"mine","Mine",plasma.TagSpec { selected: on },p,!on)
+        plasma.removable_tag(mut v,"draft","draft","Remove draft",plasma.TagSpec {},p,false)
+    }
+}
+
+priv fn keep(mut s: bool, move msg: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> {
+    s = msg
+    move cmds
+}
+
+priv fn press(was: bool, mut w: ui.Scene<bool>, id: ui.Id) -> bool {
+    let s = was
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },labels_sample,keep)
+    w.input_with(mut s,.Up { x,y },labels_sample,keep)
+    s
+}
+
+test "the documented example answers Enter, Space and the pointer" {
+    let s = false
+    let w = ui.Scene.new<bool>(360.0,80.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},labels_sample)
+    let mine = plasma.tag_id(ui.key("labels").child("mine"))
+    for key in [ui.KeyIn.Enter,.Space] {
+        let before = s
+        w.input_with(mut s,.Focus(mine),labels_sample,keep)
+        w.input_with(mut s,.Key { key },labels_sample,keep)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},labels_sample)
+        assert s != before
+    }
+    s = press(s,mut w,mine)
+    assert s
+    let cross = plasma.tag_remove_id(ui.key("labels").child("draft"))
+    w.input_with(mut s,.Focus(mine),labels_sample,keep)
+    w.input_with(mut s,.Key { key: .Tab },labels_sample,keep)
+    assert w.focused() == cross
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },labels_sample,keep)
+    assert w.focused() == mine
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},labels_sample)
+    s = press(s,mut w,plasma.tag_remove_id(ui.key("labels").child("draft")))
+    assert !s
+}
+
+priv fn locked_tags(_s: bool, mut v: ui.View<bool>) {
+    let p = plasma.Palette {}
+    let off = plasma.TagSpec { disabled: true }
+    v.row("locked",ui.Box { gap: 8.0 }) { mut v =>
+        plasma.tag(mut v,"mine","Mine",off,p,true)
+        plasma.removable_tag(mut v,"draft","draft","Remove draft",off,p,true)
+        plasma.button(mut v,"next","Next",.Normal,p,true)
+    }
+}
+
+test "disabled tags take no key, pointer or accessibility action" {
+    let s = false
+    let w = ui.Scene.new<bool>(360.0,80.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},locked_tags)
+    let mine = plasma.tag_id(ui.key("locked").child("mine"))
+    let cross = plasma.tag_remove_id(ui.key("locked").child("draft"))
+    assert w.control(mine) is .None && w.control(cross) is .None
+    assert std.text.contains(w.a11y.speak(mine),"dimmed") && std.text.contains(w.a11y.speak(cross),"dimmed")
+    for id in [mine,cross] {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },locked_tags,keep)
+        w.input_with(mut s,.Up { x,y },locked_tags,keep)
+        w.input_with(mut s,.Activate { id },locked_tags,keep)
+        w.input_with(mut s,.Key { key: .Delete },locked_tags,keep)
+    }
+    assert !s
+    w.input_with(mut s,.Key { key: .Tab },locked_tags,keep)
+    assert w.focused() == ui.key("locked").child("next")
+}
+
+priv fn luminance(c: u32) -> f32 {
+    let parts = [(c >> 16u32) & 255u32,(c >> 8u32) & 255u32,c & 255u32]
+    let weights = [0.2126f32,0.7152,0.0722]
+    let sum = 0.0f32
+    for i in 0..3u64 {
+        let v = parts[i].to_f32()/255.0
+        let linear = if v <= 0.04045 { v/12.92 } else { std.f32.pow((v+0.055)/1.055,2.4) }
+        sum += weights[i]*linear
+    }
+    sum
+}
+
+priv fn ratio(a: u32, b: u32) -> f32 {
+    let x = luminance(a)
+    let y = luminance(b)
+    (std.num.max<f32>(x,y)+0.05)/(std.num.min<f32>(x,y)+0.05)
+}
+
+test "badge text reaches 4.5 to 1 in every color, plain and solid, in all three palettes" {
+    for p in [plasma.Palette {},plasma.Palette.light(),plasma.Palette.contrast()] {
+        for color in [plasma.BadgeColor.Neutral,.Info,.Success,.Warning,.Error] {
+            let tone = p.badge_ink(color)
+            assert ratio(tone,p.control) >= 4.5 && ratio(p.background,tone) >= 4.5
+        }
+    }
+}
+
+test "at the smallest window every label fits across and the rows are reachable by focus" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { page: 6, theme, compact }
+            let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            w.input_with(mut s,.Focus(plasma.tag_id(tags().child("filter"))),gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            for id in [badges().child("count"),badges().child("unread"),tags().child("urgent"),tags().child("restore")] {
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                assert r.w > 0.0 && r.x >= 0.0 && r.right() <= 480.0
+            }
+        }
+    }
+}

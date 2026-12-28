@@ -578,6 +578,44 @@ plasma.toggle(mut v,"mute","Mute",button,p,.Mute(i),"Mute voice")
 
 `ToggleSpec` defaults to released, enabled and `.Hug`. Tab focuses `plasma.toggle_id(root)`. Click, Space, Enter and accessible activation dispatch the supplied message. The state only changes on redraw with a new value. A pressed button has an underline and tinted fill. Disabled buttons retain the current state and are skipped by Tab. Heights are 28 and 24 points in Regular and Compact. Blood exposes a button with checked state and a separate disabled flag. The matching optional [Linux bridge](toggle.md) publishes a toggle button with the pressed state. Use a stable control ID and name in both states. Generic Blood has no separate pressed bit.
 
+## Badge and Tag
+
+A badge is a short, static status or count. A tag is a label the user can act on: a filter that toggles, or a value that can be removed. Use a button for any other action.
+
+This example is compiled and exercised by `examples/gallery/badge_tests.blood`. There `p` is a palette, `on` is the application's boolean and each message carries the next value.
+
+```blood
+v.row("labels",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
+    plasma.badge(mut v,"state","Ready",plasma.BadgeSpec { color: .Success },p)
+    plasma.count_badge(mut v,"unread",3,99,plasma.BadgeSpec { solid: true },p,"3 unread messages")
+    plasma.tag(mut v,"mine","Mine",plasma.TagSpec { selected: on },p,!on)
+    plasma.removable_tag(mut v,"draft","draft","Remove draft",plasma.TagSpec {},p,false)
+}
+```
+
+| Call | Draws | Message |
+|---|---|---|
+| `badge(v, key, label, BadgeSpec, p, name)` | static text in a pill | none |
+| `count_badge(v, key, count, max, BadgeSpec, p, name)` | the count, `max+` above `max`, nothing at zero | none |
+| `tag(v, key, label, TagSpec, p, msg, name)` | a toggle | `msg` |
+| `removable_tag(v, key, label, remove_name, TagSpec, p, msg)` | a label and a remove button | `msg` |
+
+`BadgeSpec` has `color` (`.Neutral`, `.Info`, `.Success`, `.Warning`, `.Error`), `solid` and `live`. `TagSpec` has `color`, `selected` and `disabled`. Badges are 20 points high in Regular and 16 in Compact. Tags are 28 and 24 points high and the remove button is square.
+
+| Key | On a tag or its remove button |
+|---|---|
+| Tab, Shift+Tab | Moves focus. Each tag or remove button is one stop. Disabled ones are skipped. |
+| Space, Enter | Toggles or removes. |
+| Delete, Backspace | Removes, on a remove button. |
+
+**Screen readers.** A badge reads its text. Pass `name` when the text alone says too little, such as "3 unread messages" for "3"; the badge then reads as an image with that name. `live: true` asks for changes to be announced politely. A tag reads as a selectable button and says when it is selected. The remove button reads `remove_name`, so include the label in it.
+
+**Removing.** The application owns the list. After a removal, move focus to a neighbour with `tag_remove_id`, or to a control beside the list when none is left. The gallery's Status page does this.
+
+**Do** say the meaning in the text, since color alone does not reach everyone. **Don't** put a sentence in a badge, or use a badge as a button.
+
+Not covered: no tag list with a single Tab stop, no wrapping of a long list, and no check with a native screen reader.
+
 ## Controlled Slider
 
 This API is in the local working tree. The published Git revision documented for the earlier 0.2.0 workspace predates it. See the [mixer example](../examples/gallery/slider.blood) and [test evidence](slider.md).

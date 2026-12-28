@@ -1,0 +1,138 @@
+namespace plasma
+
+@derive(Copy)
+pub enum BadgeColor { Neutral, Info, Success, Warning, Error }
+
+pub fn Palette.badge_ink(p: Palette, color: BadgeColor) -> u32 {
+    match color {
+        .Neutral => p.text
+        .Info => p.accent
+        .Success => p.success
+        .Warning => p.warning
+        .Error => p.error
+    }
+}
+
+@derive(Copy)
+pub struct BadgeSpec {
+    color: BadgeColor = .Neutral
+    /// Fill with the color and draw the text in the background color.
+    solid: bool = false
+    /// Ask screen readers to announce changes without moving focus.
+    live: bool = false
+}
+
+priv fn badge_height(p: Palette) -> f32 { p.metrics().control-8.0 }
+
+/// A short, static status or count. It takes no focus. Say the meaning in the
+/// text, because color alone does not reach everyone. `name` replaces the
+/// spoken text, for a label such as "3" that means "3 unread messages".
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: BadgeSpec, p: Palette, name: str = "") {
+    if label.len == 0 { return }
+    let tone = p.badge_ink(spec.color)
+    let fill = if spec.solid { tone } else { p.control }
+    let edge = if spec.solid { tone } else if spec.color is .Neutral { p.outline } else { tone }
+    let h = badge_height(p)
+    let style = v.style(ui.Style { bg: .Some(ink(fill)), radius: h*0.5,
+        border: .Some(ink(edge)), border_w: p.tokens.interaction.stroke })
+    let text = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,if spec.solid { p.background } else { tone })
+    v.row(key,ui.Box { w: .Hug, h: .Fixed(h), min_w: h, style, align: .Center, justify: .Center,
+        pad: ui.Insets.xy(p.tokens.space.related,0.0) }) { mut v =>
+        v.text("label",label,text)
+        if name.len > 0 { v.describe_image(name) }
+        if spec.live { v.describe_live_polite() }
+    }
+}
+
+/// A count that reads "99+" above `max`. Zero draws nothing.
+pub fn count_badge<Msg>(mut v: ui.View<Msg>, key: str, count: u64, max: u64, spec: BadgeSpec, p: Palette,
+    name: str = "") {
+    if count == 0 { return }
+    let shown = if count > max { "${max}+" } else { "${count}" }
+    badge(mut v,key,shown,spec,p,name)
+}
+
+@derive(Copy)
+pub struct TagSpec {
+    color: BadgeColor = .Neutral
+    selected: bool = false
+    disabled: bool = false
+}
+
+pub fn tag_id(root: ui.Id) -> ui.Id { root.child("control") }
+pub fn tag_remove_id(root: ui.Id) -> ui.Id { root.child("remove").child("control") }
+
+priv fn tag_text(p: Palette, spec: TagSpec) -> u32 {
+    if spec.disabled { p.disabled_ink() } else { p.badge_ink(spec.color) }
+}
+
+priv fn tag_edge(p: Palette, spec: TagSpec) -> u32 {
+    if spec.disabled { p.border } else if spec.selected { p.accent }
+    else if spec.color is .Neutral { p.outline } else { p.badge_ink(spec.color) }
+}
+
+/// A tag that toggles, for filters. The host owns `selected`.
+pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: TagSpec, p: Palette, move msg: Msg,
+    name: str = "") {
+    let h = p.metrics().control
+    let fill = if spec.disabled { ink(p.background) } else if spec.selected { p.selected_fill() } else { ink(p.control) }
+    let style = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(if spec.disabled || spec.selected { fill } else { ink(p.hover) }),
+        border: .Some(ink(tag_edge(p,spec))), border_w: p.tokens.interaction.stroke, pressed_border: .Some(ink(p.focus)),
+        radius: h*0.5, color: .Some(ink(tag_text(p,spec))),
+        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        pad: ui.Insets.xy(p.metrics().action_pad,p.tokens.type_scale.button_inset(h))
+    })
+    v.stack(key,ui.Box { w: .Hug, h: .Fixed(h), min_w: MIN_TARGET }) { mut v =>
+        v.button_box("control",label,.Hug,.Fill,style,move msg)
+        if name.len > 0 { v.describe_click_label(name) }
+        let state = if spec.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+        v.describe(if spec.disabled { state | ui.DISABLED } else { state },"")
+        // A shape, so selection does not depend on color.
+        if spec.selected {
+            let bar = v.style(ui.Style { bg: .Some(ink(tag_text(p,spec))), radius: p.tokens.corners.mark })
+            v.col("mark",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
+                v.decorative()
+                v.rect("line",ui.Box { w: .Fixed(14.0), h: .Fixed(2.0), style: bar })
+            }
+        }
+    }
+}
+
+/// A tag with its own remove button. Delete and Backspace also remove it while
+/// that button has focus. `remove_name` is the button's spoken name and should
+/// include the label, for example "Remove draft". The host removes the value
+/// and moves focus to a neighbour with `tag_remove_id`.
+pub fn removable_tag<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, remove_name: str, spec: TagSpec,
+    p: Palette, move remove: Msg) {
+    let h = p.metrics().control
+    let tone = tag_text(p,spec)
+    let shell = v.style(ui.Style { bg: .Some(ink(p.control)), radius: h*0.5,
+        border: .Some(ink(tag_edge(p,spec))), border_w: p.tokens.interaction.stroke })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,tone)
+    let action = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(if spec.disabled { ui.Color.clear() } else { ink(p.hover) }),
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke, pressed_border: .Some(ink(p.focus)),
+        radius: h*0.5, font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()), pad: ui.Insets.zero()
+    })
+    v.row(key,ui.Box { w: .Hug, h: .Fixed(h), style: shell, align: .Center, gap: p.tokens.space.mini,
+        pad: ui.Insets { left: p.metrics().action_pad } }) { mut v =>
+        v.text("label",label,text)
+        v.stack("remove",ui.Box { w: .Fixed(h), h: .Fixed(h) }) { mut v =>
+            v.button_box("control",remove_name,.Fill,.Fill,action,remove.clone())
+            if spec.disabled { v.describe(ui.DISABLED,"") }
+            else {
+                v.on_key(.Delete,ui.Mods {},remove.clone())
+                v.on_key(.Backspace,ui.Mods {},move remove)
+            }
+            v.row("cross",ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                v.canvas_static("x",ui.Size { w: 8.0, h: 8.0 }) { mut c =>
+                    let stroke = ui.canvas.StrokeStyle { width: 1.4, ink: ink(tone), caps: ui.CAP_ROUND }
+                    c.line(ui.canvas.Pt.new(1.0,1.0),ui.canvas.Pt.new(7.0,7.0),stroke)
+                    c.line(ui.canvas.Pt.new(7.0,1.0),ui.canvas.Pt.new(1.0,7.0),stroke)
+                }
+            }
+        }
+    }
+}

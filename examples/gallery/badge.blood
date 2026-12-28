@@ -1,0 +1,55 @@
+namespace gallery
+
+const TAGS: [str;3] = ["draft","review","urgent"]
+
+@derive(Copy)
+pub struct TagDemo {
+    removed: [bool;3] = [false,false,false]
+    filter: bool = false
+    unread: u64 = 3
+}
+
+@derive(Copy)
+pub enum TagEvent { Remove(u64), Restore, Filter, Unread }
+
+pub fn TagDemo.apply(mut d: TagDemo, event: TagEvent) {
+    match event {
+        .Remove(i) => if i < 3 { d.removed[i] = true }
+        .Restore => d.removed = [false,false,false]
+        .Filter => d.filter = !d.filter
+        .Unread => d.unread = if d.unread == 0 { 3 } else if d.unread < 100 { 120 } else { 0 }
+    }
+}
+
+/// The nearest tag still shown after removing `gone`, or the restore button.
+pub fn TagDemo.neighbour(d: TagDemo, gone: u64) -> Option<u64> {
+    for i in (gone+1)..3u64 { if !d.removed[i] { return .Some(i) } }
+    for n in 0..gone {
+        let i = gone-1-n
+        if !d.removed[i] { return .Some(i) }
+    }
+    .None
+}
+
+fn badge_example(d: TagDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    v.row("badges",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
+        plasma.badge(mut v,"new","New",plasma.BadgeSpec { color: .Info },p)
+        plasma.badge(mut v,"live","Ready",plasma.BadgeSpec { color: .Success },p)
+        plasma.badge(mut v,"slow","Slow",plasma.BadgeSpec { color: .Warning },p)
+        plasma.badge(mut v,"failed","Failed",plasma.BadgeSpec { color: .Error, solid: true },p)
+        plasma.count_badge(mut v,"unread",d.unread,99,plasma.BadgeSpec { solid: true, live: true },p,
+            "${d.unread} unread messages")
+        v.space()
+        plasma.button(mut v,"count","Change count",.Normal,p,.Tags(.Unread))
+    }
+    v.row("tags",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
+        plasma.tag(mut v,"filter","Mine",plasma.TagSpec { selected: d.filter },p,.Tags(.Filter))
+        for i in 0..3u64 {
+            if d.removed[i] { continue }
+            plasma.removable_tag(mut v,TAGS[i],TAGS[i],"Remove ${TAGS[i]}",plasma.TagSpec {},p,.Tags(.Remove(i)))
+        }
+        v.space()
+        plasma.button_with(mut v,"restore","Restore",
+            plasma.ButtonSpec { disabled: !(d.removed[0] || d.removed[1] || d.removed[2]) },p,.Tags(.Restore))
+    }
+}

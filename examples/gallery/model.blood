@@ -16,6 +16,7 @@ pub enum Msg {
     Keys(KeyAction), Manage(plasma.FocusScope, ManageEvent), Trap(TrapEvent), Page(u64), Theme(u64), Preview(u64), Accent(u64), Compact(bool), Icons, Hints, Footer,
     Query(str), Edit(str), Reset, Click, Clear, Check, CheckIgnored, CheckAll, Pick(u64), Flip, Lock, Cycle,
     Device(u64), Filter(ui.FieldChange), Select(plasma.SelectEvent), Review, ClearHistory, Alert(plasma.AlertRequest), ClearResult(plasma.AlertTicket,bool), Advance,
+    Tags(TagEvent),
     ToggleDemo, DemoTick(u64), DemoInput, DemoMouse, Configure, Source(str), Version(u64), ApplySource, DiscardSource
 }
 
@@ -38,6 +39,7 @@ pub struct State {
     ui_scale: f32 = 1.0
     motion: MotionDemo = MotionDemo {}
     mixer: Mixer = Mixer {}
+    tags: TagDemo = TagDemo {}
     keys: KeyboardDemo = KeyboardDemo {}
     hebrew: Option<bool> = .None
     management: Management = Management {}
@@ -179,6 +181,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             s.ignored = s.checked
         }
         .Pick(i) => if i < 3 { s.profile = i }
+        .Tags(event) => if s.page == 6 { s.tags.apply(event) }
         .Flip => if !s.locked { s.enabled = !s.enabled }
         .Lock => s.locked = !s.locked
         .Cycle => s.phase = (s.phase+1)%3
@@ -253,7 +256,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
                 if s.typography.open { s.typography.index = 0; s.typography.two = true }
                 else { s.value = "linux-gaming" }
             }
-            6 => s.phase = 0
+            6 => { s.phase = 0; s.tags = TagDemo {} }
             7 => {
                 if s.language.active { s.language = LanguageDemo { active: true } }
                 else { s.device = 0; s.picker_code = 0 }
@@ -304,6 +307,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation",q)) ||
+    (i == 6 && std.text.contains("badge tag chip pill count label filter remove",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin",q)) ||
     (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
