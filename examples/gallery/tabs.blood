@@ -29,6 +29,15 @@ fn TabsDemo.handle(mut demo: TabsDemo, event: plasma.NavEvent, mut cmds: ui.Cmds
 
 priv fn send_tab(event: plasma.NavEvent) -> Msg { .Tabs(event) }
 
+priv fn tab_text(i: u64) -> str {
+    match i {
+        0 => "Name and language of this project.",
+        1 => "Cameras, microphones and speakers.",
+        2 => "Sign-ins used by this project.",
+        _ => "Logs and experimental options."
+    }
+}
+
 /// Vertical tabs that are one Tab stop, beside the panel they name.
 fn tabs_example(demo: TabsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
     let group = tabs_policy(demo)
@@ -40,7 +49,8 @@ fn tabs_example(demo: TabsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
     v.row("sections",ui.Box { gap: p.tokens.space.group }) { mut v =>
         plasma.tabs_with(mut v,"tabs",labels,demo.selected,group,TAB_OFF,p,send_tab)
         plasma.tab_panel(mut v,"panel",labels,demo.selected) { mut v =>
-            v.text("body","Settings for this section.",text)
+            v.text("body",tab_text(demo.selected),text)
+            v.spacer("gap",.Fixed(1.0),.Fixed(p.tokens.space.group))
             plasma.button(mut v,"first","Back to General",.Normal,p,send_tab(.Activate(plasma.tab_id(sample_id(3).child("sections").child("tabs"),0))))
             plasma.group_entry(mut v,group,send_tab)
         }

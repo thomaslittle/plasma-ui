@@ -276,8 +276,9 @@ pub fn Labels.tabs_with<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label
     }
 }
 
-/// Apply one `tabs_with` event. Returns the tab to select, if any. Entering
-/// the group lands on the selected tab when it is enabled.
+/// Apply one `tabs_with` event. Returns the tab to select when that is not the
+/// selected one already. Entering the group lands on the selected tab when it is
+/// enabled.
 pub fn tab_nav<Msg>(mut focus: RovingFocus, mut cmds: ui.Cmds<Msg>, group: KeyGroup, strip: ui.Id,
     count: u64, selected: u64, disabled: [bool], event: NavEvent) -> Option<u64> {
     let order: Vec<FocusTarget> = []
@@ -288,7 +289,7 @@ pub fn tab_nav<Msg>(mut focus: RovingFocus, mut cmds: ui.Cmds<Msg>, group: KeyGr
         focus.cursor = tab_id(strip,selected)
     }
     let .Some(id) = focus.handle(mut cmds,group,order.view_of(),event) else { return .None }
-    for i in 0..count { if tab_id(strip,i) == id { return .Some(i) } }
+    for i in 0..count { if tab_id(strip,i) == id { return if i == selected { .None } else { .Some(i) } } }
     .None
 }
 

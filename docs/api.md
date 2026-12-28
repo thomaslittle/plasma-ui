@@ -571,21 +571,32 @@ Use `tabs` for a short horizontal row where every arrow may switch the page at o
 
 `tabs_with` takes the `KeyGroup` described under [Keyboard navigation](#keyboard-navigation). Its `axis` sets the layout, `activate_on_focus` picks automatic or manual activation, and `before` and `after` name the neighbors, which need `group_entry` as usual. Keep one `plasma.RovingFocus {}` and the selected index in application state. `disabled` follows the labels and missing entries are enabled. A disabled tab uses the theme's `disabled_text`, or halfway between muted text and the surface.
 
-The [gallery example](../examples/gallery/tabs.blood) compiles this:
+The [gallery example](../examples/gallery/tabs.blood) is a whole, compiled use of the set. Its shape:
 
 ```blood
-// In view code. `strip` is the ID of the scope holding `v`, then "tabs".
-plasma.group_entry(mut v,group,send)   // after the neighbor before the tabs
+// State: `focus: plasma.RovingFocus` and `selected: u64`.
+// `before` and `after` are the IDs of the controls on each side of the set.
+let group = plasma.KeyGroup { before, after, axis: .Vertical }.directed(dir)
+
+// View. `dir` is the direction the surrounding view draws in.
+plasma.button(mut v,"before","Before",.Normal,p,first)
+plasma.group_entry(mut v,group,send)
 plasma.tabs_with(mut v,"tabs",labels,selected,group,disabled,p,send)
 plasma.tab_panel(mut v,"panel",labels,selected) { mut v =>
     v.text("body","Settings for this section.",text)
+    plasma.button(mut v,"after","After",.Normal,p,second)
+    plasma.group_entry(mut v,group,send)
 }
 
-// In the input handler that owns Cmds.
-if plasma.tab_nav(mut focus,mut cmds,group,strip,4,selected,disabled,event) is .Some(i) {
+// The input handler that owns Cmds. `strip` is the ID of the scope holding `v`, then "tabs".
+if plasma.tab_nav(mut focus,mut cmds,group,strip,labels.len(),selected,disabled,event) is .Some(i) {
     selected = i
 }
 ```
+
+Both `group_entry` calls are needed: without the second, Shift+Tab from after the set returns to the last focused tab rather than the selected one. Pass `.directed(dir)` whenever the view is right to left, or the arrows run the wrong way.
+
+`tab_panel` takes no focus of its own. A panel with nothing to focus needs a Tab stop given by the caller, or Tab passes straight over it. To name the panel it draws a clear heading one point tall, which a screen reader lists with the other headings and which adds one point of space above the content.
 
 | Input | Behavior |
 | --- | --- |

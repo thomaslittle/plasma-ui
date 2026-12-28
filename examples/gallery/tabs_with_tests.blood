@@ -8,6 +8,10 @@ priv struct TabsProbe {
     vertical: bool = false
     rtl: bool = false
     automatic: bool = false
+    /// The arrows stop at the ends.
+    ends: bool = false
+    all_off: bool = false
+    picks: u64 = 0
 }
 
 priv fn page_id() -> ui.Id { ui.key("page") }
@@ -16,8 +20,9 @@ priv fn before_id() -> ui.Id { page_id().child("before") }
 priv fn after_id() -> ui.Id { page_id().child("after") }
 
 priv fn group(s: TabsProbe) -> plasma.KeyGroup {
+    let dir = if s.rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
     plasma.KeyGroup { before: before_id(), after: after_id(), axis: if s.vertical { .Vertical } else { .Horizontal },
-        rtl: s.rtl, activate_on_focus: s.automatic }
+        wrap: !s.ends, activate_on_focus: s.automatic }.directed(dir)
 }
 
 priv fn tab_names(count: u64) -> Vec<str> {
@@ -29,6 +34,9 @@ priv fn tab_names(count: u64) -> Vec<str> {
 
 // The first and last tabs are disabled, so both ends have to be skipped.
 priv const OFF: [bool;4] = [true,false,false,true]
+priv const NONE_ON: [bool;4] = [true,true,true,true]
+
+priv fn off(s: TabsProbe) -> [bool;4] { if s.all_off { NONE_ON } else { OFF } }
 
 priv fn draw_tabs(s: TabsProbe, mut v: ui.View<plasma.NavEvent>) {
     let p = plasma.Palette {}
@@ -38,7 +46,7 @@ priv fn draw_tabs(s: TabsProbe, mut v: ui.View<plasma.NavEvent>) {
         let labels = tab_names(s.count)
         plasma.button(mut v,"before","Before",.Normal,p,plasma.NavEvent.Enter(false))
         plasma.group_entry(mut v,group(s),{ e => e })
-        plasma.tabs_with(mut v,"tabs",labels.view_of(),s.selected,group(s),OFF,p,{ e => e })
+        plasma.tabs_with(mut v,"tabs",labels.view_of(),s.selected,group(s),off(s),p,{ e => e })
         plasma.button(mut v,"after","After",.Normal,p,plasma.NavEvent.Enter(true))
         plasma.group_entry(mut v,group(s),{ e => e })
         plasma.tab_panel(mut v,"panel",labels.view_of(),s.selected) { mut v =>
@@ -48,7 +56,10 @@ priv fn draw_tabs(s: TabsProbe, mut v: ui.View<plasma.NavEvent>) {
 }
 
 priv fn turn_tabs(mut s: TabsProbe, move event: plasma.NavEvent, move cmds: ui.Cmds<plasma.NavEvent>) -> ui.Cmds<plasma.NavEvent> {
-    if plasma.tab_nav(mut s.focus,mut cmds,group(s),strip_id(),s.count,s.selected,OFF,event) is .Some(i) { s.selected = i }
+    if plasma.tab_nav(mut s.focus,mut cmds,group(s),strip_id(),s.count,s.selected,off(s),event) is .Some(i) {
+        s.selected = i
+        s.picks += 1
+    }
     cmds
 }
 
@@ -157,5 +168,90 @@ test "a disabled tab differs from an unselected one in every built-in theme" {
     for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
         let p = plasma.Theme { mode }.palette()
         assert p.tab_off_ink() != p.muted && p.tab_off_ink() != p.text && p.tab_off_ink() != p.surface
+    }
+}
+
+priv fn tab_click(mut w: ui.Scene<plasma.NavEvent>, mut s: TabsProbe, i: u64) {
+    let r = w.rect_of(plasma.tab_id(strip_id(),i)) ?? ui.Rect.zero()
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },draw_tabs,turn_tabs)
+    w.input_with(mut s,.Up { x,y },draw_tabs,turn_tabs)
+    draw_step(mut w,s)
+}
+
+test "Space selects the focused tab, and a press selects an enabled tab but not a disabled one" {
+    for mode in 0..2u64 {
+        let s = TabsProbe { selected: 1, vertical: mode == 1 }
+        let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+        draw_step(mut w,s)
+        tab_press(mut w,mut s,.Tab)
+        tab_press(mut w,mut s,.Tab)
+        tab_press(mut w,mut s,if s.vertical { .Down } else { .Right })
+        assert s.selected == 1
+        tab_press(mut w,mut s,.Space)
+        assert s.selected == 2 && s.picks == 1
+        tab_click(mut w,mut s,1)
+        assert s.selected == 1 && s.picks == 2
+        tab_click(mut w,mut s,0)
+        tab_click(mut w,mut s,3)
+        assert s.selected == 1 && s.picks == 2
+    }
+}
+
+test "entering an automatic set reports no new selection" {
+    let s = TabsProbe { selected: 2, automatic: true }
+    let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+    draw_step(mut w,s)
+    tab_press(mut w,mut s,.Tab)
+    tab_press(mut w,mut s,.Tab)
+    assert w.focused() == plasma.tab_id(strip_id(),2) && s.picks == 0
+}
+
+test "without wrapping the arrows stop at both ends" {
+    let s = TabsProbe { selected: 1, ends: true }
+    let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+    draw_step(mut w,s)
+    tab_press(mut w,mut s,.Tab)
+    tab_press(mut w,mut s,.Tab)
+    tab_press(mut w,mut s,.Left)
+    assert w.focused() == plasma.tab_id(strip_id(),1)
+    tab_press(mut w,mut s,.Right)
+    tab_press(mut w,mut s,.Right)
+    assert w.focused() == plasma.tab_id(strip_id(),2)
+}
+
+test "a set with every tab disabled is passed through both ways" {
+    let s = TabsProbe { all_off: true }
+    let w = ui.Scene.new<plasma.NavEvent>(480.0,320.0)
+    draw_step(mut w,s)
+    tab_press(mut w,mut s,.Tab)
+    assert w.focused() == before_id()
+    tab_press(mut w,mut s,.Tab)
+    assert w.focused() == after_id()
+    tab_press(mut w,mut s,.Tab,true)
+    assert w.focused() == before_id()
+}
+
+test "a theme's disabled_text is the color of a disabled tab" {
+    let tokens = plasma.Tokens { interaction: plasma.Interaction { disabled_text: .Some(0x123456u32) } }
+    let p = plasma.Palette {}.with_tokens(tokens)
+    assert p.tab_off_ink() == 0x123456u32
+}
+
+test "the gallery tabs fit the smallest window at both densities" {
+    for compact in [false,true] {
+        let s = gallery.State { page: 3, compact }
+        let w = ui.Scene.new<gallery.Msg>(480.0,470.0)
+        let sh = ui.FakeShell {}
+        for _ in 0..2 { let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw) }
+        let root = gallery.sample_id(3)
+        let strip = root.child("sections").child("tabs")
+        for i in 0..4u64 {
+            let r = w.rect_of(plasma.tab_id(strip,i)) ?? ui.Rect.zero()
+            assert r.h >= 24.0 && r.right() <= 480.0 && r.bottom() <= 470.0
+        }
+        let below = w.rect_of(root.child("layout").child("opt0")) ?? ui.Rect.zero()
+        assert below.h > 0.0 && below.bottom() <= 470.0
     }
 }
