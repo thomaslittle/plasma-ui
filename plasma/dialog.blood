@@ -14,6 +14,8 @@ pub struct Dialog {
 
 pub fn dialog_body(owner: ui.Id) -> ui.Id { owner.child("panel").child("body") }
 
+pub fn dialog_footer(owner: ui.Id) -> ui.Id { owner.child("panel").child("footer") }
+
 priv fn dialog_limit(preferred: f32, fallback: f32, available: f32, minimum: f32) -> f32 {
     let size = if preferred > 0.0 && std.f32.is_finite(preferred) { preferred } else { fallback }
     std.num.min<f32>(std.num.max<f32>(1.0,available),std.num.max<f32>(minimum,size))
@@ -30,6 +32,19 @@ pub fn Dialog.dismiss<Msg>(d: Dialog, mut root: RootView, mut cmds: ui.Cmds<Msg>
 
 pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
     p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    dialog_frame(d,mut v,root,portal,key,p,words,send,body,false,{ mut _v => () })
+}
+
+/// Keep a short summary or action row below the scrolling body.
+pub fn Dialog.with_footer<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> (),
+    footer: |mut ui.View<Msg>| -> ()) -> bool {
+    dialog_frame(d,mut v,root,portal,key,p,words,send,body,true,footer)
+}
+
+priv fn dialog_frame<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> (),
+    pinned: bool, footer: |mut ui.View<Msg>| -> ()) -> bool {
     if d.title.len == 0 || !portal.accepts_panel(v,root,key,true) { return false }
     let layer = DismissableLayer.modal(portal.owner)
     let margin = 2.0*p.tokens.space.group
@@ -44,8 +59,13 @@ pub fn Dialog.render<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal
         v.text_box("dialog-description",d.description,.Fill,.Hug,hint)
     }
     let viewport = v.open_scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap, pad: d.body_padding })
-    defer v.end(move viewport)
     body(mut v)
+    v.end(move viewport)
+    if pinned {
+        let bottom = v.open_col("footer",ui.Box { gap: p.metrics().stack })
+        footer(mut v)
+        v.end(move bottom)
+    }
     true
 }
 
@@ -102,7 +122,7 @@ pub fn dialog_tab<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusSco
         let t = order[index]
         if t.disabled || t.id.is_none() { continue }
         let .Some(i) = scene.slab.v.decl.find(t.id) else { continue }
-        if t.id != focus_close_id(owner.id()) && !contains_focus(scene,viewport,[],i) { continue }
+        if t.id != focus_close_id(owner.id()) && !contains_focus(scene,viewport,[dialog_footer(owner.id())],i) { continue }
         let _ = dialog_scroll(mut scene,owner,t.id,0.0)
         return .Some(t.id)
     }

@@ -33,6 +33,10 @@ test "dialog viewport keeps the header fixed and reaches every action in both di
             let pin = body.child("pin")
             let bounds = w.rect_of(panel) ?? ui.Rect.zero()
             assert s.root.depth() == 2 && bounds.h == 334.0 && bounds.w == 424.0
+            let footer = plasma.dialog_footer(owner.id()).child("summary")
+            let bottom = w.rect_of(footer) ?? ui.Rect.zero()
+            assert bottom.h > 0.0 && bottom.bottom() <= bounds.bottom()
+            assert std.text.contains(w.a11y.speak(footer),"12 shortcuts")
             let top = w.rect_of(close) ?? ui.Rect.zero()
             assert top.h > 0.0 && w.focused() == close && w.scroll_of(body) == 0.0
             assert std.text.contains(w.a11y.speak(panel),"Workspace")
@@ -54,9 +58,11 @@ test "dialog viewport keeps the header fixed and reaches every action in both di
             assert w.focused() == back && w.focus_visible() && w.scroll_of(body) > 0.0
             assert w.a11y.node(panel.child("dialog-description")) is .Some(_)
             let fixed = w.rect_of(close) ?? ui.Rect.zero()
+            let pinned = w.rect_of(footer) ?? ui.Rect.zero()
+            assert pinned.x == bottom.x && pinned.y == bottom.y
             assert fixed.x == top.x && fixed.y == top.y
             let visible = w.rect_of(back) ?? ui.Rect.zero()
-            assert visible.h > 0.0 && visible.bottom() <= bounds.bottom()
+            assert visible.h > 0.0 && visible.bottom() <= bottom.y
             w.input_with(mut s,.Resize { width: 480.0,height: 470.0 },gallery.draw,gallery.on)
             dialog_step(mut w,s)
             let _ = plasma.dialog_reveal(mut w,s.root,owner)
@@ -146,4 +152,43 @@ test "empty dialog clamps invalid sizes and keeps a localized close without a de
     assert w.a11y.node(panel.child("dialog-description")) is .None
     assert std.text.contains(w.a11y.speak(close),"Fermer")
     assert std.text.contains(w.a11y.speak(panel),"Aide")
+}
+
+priv fn footer_demo(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let host = ui.key("host")
+    let shell = v.open_stack("host",ui.Box.fill())
+    defer v.end(move shell)
+    v.button("open","Open",.Flip)
+    let portal = plasma.Portal { host,origin: host.child("open"),owner: s.root.current() }
+    let p = plasma.Palette {}
+    let dialog = plasma.Dialog { title: "Review", max_height: 250.0 }
+    assert dialog.with_footer(mut v,s.root,portal,"review",p,plasma.Labels {},{ _ => .Flip },{ mut v =>
+        for i in 0..12u64 { v.button("item${i}","Review item",.Flip) }
+    },{ mut v => v.button("apply","Apply",.Flip) })
+}
+
+test "footer actions join the modal order without scrolling back to the top" {
+    let s = gallery.State {}
+    let host = ui.key("host")
+    let key = host.child("review")
+    let origin = plasma.FocusTarget { id: host.child("open") }
+    let close = plasma.FocusTarget { id: plasma.focus_close_id(key) }
+    let apply = plasma.FocusTarget { id: plasma.dialog_footer(key).child("apply") }
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    let base = s.root.current()
+    assert s.root.enter(mut cmds,base,plasma.FocusEntry { key,opener: origin.id },[origin],[close,apply])
+    let owner = s.root.current()
+    let w = ui.Scene.new<gallery.Msg>(320.0,300.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    w.input_with(mut s,.Focus(close.id),footer_demo,gallery.on)
+    assert plasma.dialog_page(mut w,s.root,owner,false)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    let at = w.scroll_of(plasma.dialog_body(key))
+    assert at > 0.0
+    assert plasma.dialog_tab(mut w,s.root,owner,[close,origin,apply],false) is .Some(id) && id == apply.id
+    w.input_with(mut s,.Focus(apply.id),footer_demo,gallery.on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},footer_demo)
+    assert w.focused() == apply.id && w.scroll_of(plasma.dialog_body(key)) == at
+    assert std.text.contains(w.a11y.speak(apply.id),"Apply")
 }

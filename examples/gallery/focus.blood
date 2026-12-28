@@ -191,8 +191,8 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
                 plasma.ButtonSpec { kind: .Primary },p,.Trap(.Dismiss(layer.request(.Close))),.Trap(.ApplyPin(owner)))
         }
     } else if owner.id() == ui.key("shell").child("detail") {
-        let _ = detail_dialog(demo.workspace).render(mut v,root,portal,"detail",p,plasma.Labels {},
-            { r => .Trap(.Dismiss(r)) }) { mut v =>
+        let _ = detail_dialog(demo.workspace).with_footer(mut v,root,portal,"detail",p,plasma.Labels {},
+            { r => .Trap(.Dismiss(r)) },{ mut v =>
             if !demo.workspace {
                 bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
             }
@@ -205,6 +205,10 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
                     "Ctrl R","Ctrl D","Ctrl B","Ctrl P","Ctrl Shift F","Ctrl Shift P"])
                 plasma.button(mut v,"back","Back to groups",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
             }
+        }) { mut v =>
+            plasma.rule(mut v,"divider",p)
+            let count = if demo.workspace { "12 shortcuts" } else { "3 shortcuts" }
+            v.text("summary",if pinned { "${count} / Pinned" } else { count },hint)
         }
     } else {
         let dialog = plasma.Dialog { title: "Keyboard shortcuts", description: "Choose a group. Click outside or press Esc to return." }
