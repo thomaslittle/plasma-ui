@@ -19,6 +19,9 @@ pub struct Palette {
     hover: u32 = 0x2c2c2c
     border: u32 = 0x242424
     outline: u32 = 0x383838
+    /// The edge of a control people type or choose in. 3:1 or better against
+    /// the page, a surface and the control fill.
+    field_edge: u32 = 0x6e6e6e
     text: u32 = 0xededed
     muted: u32 = 0xa5a5a5
     accent: u32 = 0xa99cf4
@@ -29,7 +32,7 @@ pub struct Palette {
 
 pub fn Palette.light() -> Palette {
     Palette { background: 0xf4f5f7, surface: 0xffffff, control: 0xeceef1, hover: 0xe0e2e7,
-        border: 0xe1e3e7, outline: 0xcaced6, text: 0x17181c, muted: 0x5b606a, accent: 0x624cca,
+        border: 0xe1e3e7, outline: 0xcaced6, field_edge: 0x828791, text: 0x17181c, muted: 0x5b606a, accent: 0x624cca,
         focus: 0x006c79, success: 0x126647, warning: 0x895000, error: 0xa12643,
         warning_text: 0xffffff, track: 0x717580, thumb: 0xffffff, active_thumb: 0xffffff }
 }
@@ -37,7 +40,7 @@ pub fn Palette.light() -> Palette {
 /// High contrast dark surfaces with bright interactive outlines.
 pub fn Palette.contrast() -> Palette {
     Palette { background: 0x000000, surface: 0x090909, control: 0x151515, hover: 0x292929,
-        border: 0x737373, outline: 0xcdcdd2, text: 0xffffff, muted: 0xd5d5de, accent: 0xc7baff,
+        border: 0x737373, outline: 0xcdcdd2, field_edge: 0xcdcdd2, text: 0xffffff, muted: 0xd5d5de, accent: 0xc7baff,
         active_thumb: 0x000000, thumb: 0x000000, track: 0xa1a1aa, success: 0x95ffcc,
         warning: 0xffd578, error: 0xffa3b4 }
 }
@@ -311,7 +314,7 @@ pub fn tab_panel<Msg>(mut v: ui.View<Msg>, key: str, labels: [str], index: u64,
 pub fn field_style<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
     v.style(ui.Style { bg: .Some(ink(p.control)), color: .Some(ink(p.text)), pad: ui.Insets.xy(p.metrics().gap,p.metrics().row_pad),
         font: ui.Font.sized(p.tokens.type_scale.body,ui.FACE_REGULAR), radius: p.tokens.corners.control,
-        border_w: p.tokens.interaction.stroke, border: .Some(ink(p.outline)),
+        border_w: p.tokens.interaction.stroke, border: .Some(ink(p.field_edge)),
         pressed_border: .Some(ink(p.focus)), caret_ink: .Some(ink(p.text)) })
 }
 

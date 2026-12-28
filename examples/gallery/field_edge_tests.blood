@@ -1,0 +1,10 @@
+namespace gallery.tests
+
+test "the edge of a field stands out at 3:1 in every built-in theme" {
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        let p = plasma.Theme { mode }.palette()
+        for under in [p.background,p.surface,p.control] {
+            assert ui.tokens.contrast_ratio(p.field_edge,under) >= 3.0
+        }
+    }
+}

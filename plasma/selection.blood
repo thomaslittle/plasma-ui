@@ -176,7 +176,7 @@ priv fn trigger<Msg>(mut v: ui.View<Msg>, words: Labels, label: str, items: [str
     let base = v.style(ui.Style {
         font: face, color: .Some(ui.Color.clear()), radius: p.tokens.corners.control,
         bg: .Some(ink(p.control)), hover_bg: .Some(ink(if disabled { p.control } else { p.hover })),
-        border: .Some(ink(if expanded { p.outline } else { p.control })), border_w: p.tokens.interaction.stroke,
+        border: .Some(ink(p.field_edge)), border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(p.focus))
     })
     let title = v.style(ui.Style { font: face, color: .Some(ink(fg)),
