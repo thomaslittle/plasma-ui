@@ -101,6 +101,10 @@ For a new comparison, save the previous executables first. Pass the previous acc
 
 The temporary Input Overlay copy passed 67 tests, built and completed its private offline demo with the working-tree library. The separate frozen package test passed against the older committed core at `4e9fd11a471a`. Localization is local to this working tree. The core digest from `(cd plasma && sha256sum *.blood | sha256sum)` is `4cdb9a268ac1ebdf09d427bc7ce981e5bac57a147cc164e5fdc3d366e61a12a0`. Neither Input Overlay nor LinX was edited or repinned.
 
+## Displaying storage sizes
+
+The result of `Locale.byte_size` uses a plain space and contains no bidirectional isolation marks. In a right-to-left paragraph, `12.35 MB` can appear as `MB 12.35`. Give the value its own `.LeftToRight` container with `plasma.direction_style`, as in the [gallery](../examples/gallery/localization.blood).
+
 ## Adding a locale
 
 For a translation that uses existing number, date and plural rules, start with the closest `Locale.labels()` and override the strings you need. Keep the catalog in the host. Translate the filter name and errors as well as visible button labels.

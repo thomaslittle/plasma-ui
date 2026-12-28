@@ -201,6 +201,11 @@ test "sample summaries use the same regional grouping and plural rules as standa
 test "decimal byte sizes round once, promote units and cover the unsigned limit" {
     let en = plasma.Locale.EnUS
     assert en.byte_size(0) == "0 B" && en.byte_size(999) == "999 B"
+    assert en.byte_size(1) == "1 B"
+    assert plasma.Locale.DeDE.byte_size(999995) == "1,00 MB"
+    assert plasma.Locale.PlPL.byte_size(999995) == "1,00 MB"
+    assert en.byte_size(999994999) == "999.99 MB"
+    assert en.byte_size(999995000) == "1.00 GB"
     assert en.byte_size(1000) == "1.00 kB"
     assert en.byte_size(1004) == "1.00 kB" && en.byte_size(1005) == "1.01 kB"
     assert en.byte_size(999994) == "999.99 kB"

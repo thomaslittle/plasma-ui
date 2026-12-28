@@ -50,6 +50,7 @@ fn language_example(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
     let count = if s.choosing { s.search.count(APPS.len()) } else { APPS.len() }
     let date = locale.date(std.time.Date { year: 2026, month: 12, day: 7 }) ?? ""
     let storage = locale.byte_size(12345670)
+    let units = plasma.direction_style(mut v,.LeftToRight)
     let m = p.metrics()
     let caption = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
     let text = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
@@ -68,8 +69,10 @@ fn language_example(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                 locale.quantity(count,forms),caption,accent)
             figure(mut v,"date",match locale { .EnUS => "Last scan", .DeDE => "Letzter Scan", .PlPL => "Skanowanie" },
                 date,caption,text)
-            figure(mut v,"size",match locale { .EnUS => "Storage", .DeDE => "Speicher", .PlPL => "Rozmiar" },
-                storage,caption,text)
+            v.col("size",ui.Box { gap: 3.0, style: units }) { mut v =>
+                v.text("title",match locale { .EnUS => "Storage", .DeDE => "Speicher", .PlPL => "Rozmiar" },caption)
+                v.text("value",storage,text)
+            }
         }
         plasma.rule(mut v,"line",p)
         v.text("label",title,text)

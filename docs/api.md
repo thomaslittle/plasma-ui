@@ -788,6 +788,8 @@ The [Keyboard navigation example](../examples/gallery/keyboard.blood) keeps the 
 
 Use `Locale.byte_size(bytes)` for an unsigned storage count. Below 1,000 bytes it preserves the exact count. Larger values use decimal kB through EB with two fractional digits, rounded half up. At 999,995 bytes the result is `1.00 MB` in English and `1,00 MB` in German and Polish. For binary units or exact file comparisons keep the original byte count. See [adding a locale](localization.md#adding-a-locale).
 
+The result of `Locale.byte_size` uses a plain space and contains no bidirectional isolation marks. In a right-to-left paragraph, `12.35 MB` can appear as `MB 12.35`. Give the value its own `.LeftToRight` container with `plasma.direction_style`, as in the [gallery](../examples/gallery/localization.blood).
+
 The [working tree](../plasma/localization.blood) supports US English, German for Germany and Polish for Poland. Keep the language in the host model. Control keys, callbacks, selection and editor state stay independent of the language. The free functions use English. For a custom search prompt, use the catalog as the receiver.
 
 ```blood
