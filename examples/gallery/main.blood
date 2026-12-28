@@ -40,6 +40,31 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == 6 { jobs_event(mut s,body_id(6).child("jobs"),e,mut cmds) }
         return move cmds
     }
+    if msg is .Rename(request) {
+        let draft = request is .Draft(_)
+        let _ = s.label_edit.apply(request.clone())
+        if !draft { cmds.focus(s.label_edit.target(sample_id(7).child("local").child("rename"))) }
+        return move cmds
+    }
+    if msg is .DateInput(request) {
+        let focus = request is .Toggle | .Choose(_)
+        s.fields.edit(request.clone())
+        if focus {
+            let locale: plasma.Locale = match s.language.index { 1 => plasma.Locale.DeDE, 2 => .PlPL, _ => .EnUS }
+            let id = sample_id(7).child("local").child("picker")
+            if s.fields.open { cmds.focus(plasma.calendar_day_id(id.child("grid"),s.fields.grid.cursor,locale)) }
+            else { cmds.focus(id.child("date").child("toggle")) }
+        }
+        return move cmds
+    }
+    if msg is .Calendar(e) {
+        if s.page == 7 && s.language.active {
+            s.dates.apply(e)
+            let locale: plasma.Locale = match s.language.index { 1 => plasma.Locale.DeDE, 2 => .PlPL, _ => .EnUS }
+            cmds.focus(plasma.calendar_day_id(sample_id(7).child("local").child("dates"),s.dates.cursor,locale))
+        }
+        return move cmds
+    }
     if msg is .Pick(i) { cmds.focus(plasma.segment_id(sample_id(3).child("layout"),i)) }
     if msg is .Theme(i) && i < 4 {
         cmds.focus(plasma.segment_id(body_id(0).child("theme").child("mode"),(i+1)%4))

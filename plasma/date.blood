@@ -1,0 +1,138 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum DatePart { Year, Month, Day, Hour, Minute }
+
+pub enum DateEdit { Text(DatePart,str), Step(DatePart,bool), Toggle, Choose(CalendarEvent) }
+
+/// A draft can be temporarily incomplete. Only valid days and times can be read.
+pub struct DateFields {
+    year: str
+    month: str
+    day: str
+    hour: str
+    minute: str
+    open: bool = false
+    grid: Calendar
+}
+
+priv fn digits(t: str, max: u64) -> Option<u64> {
+    if t.len == 0 || t.len > max { return .None }
+    let n = 0u64
+    for ch in std.bytes.of_str(t) {
+        if ch < 48 || ch > 57 { return .None }
+        n = n*10+ch.to_u64()-48
+    }
+    .Some(n)
+}
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+pub fn DateFields.date(f: DateFields) -> Option<CalendarDay> {
+    let y = digits(f.year,4) ?? return .None
+    let m = digits(f.month,2) ?? return .None
+    let d = digits(f.day,2) ?? return .None
+    let value = CalendarDay { year: y,month: m,day: d }
+    if value.valid() { .Some(value) } else { .None }
+}
+
+pub fn DateFields.minutes(f: DateFields) -> Option<u64> {
+    let h = digits(f.hour,2) ?? return .None
+    let m = digits(f.minute,2) ?? return .None
+    if h < 24 && m < 60 { .Some(h*60+m) } else { .None }
+}
+
+priv fn set_day(mut f: DateFields, d: CalendarDay) {
+    f.year = "${d.year}"
+    f.month = two_digits(d.month)
+    f.day = two_digits(d.day)
+    f.grid.cursor = d
+}
+
+pub fn DateFields.edit(mut f: DateFields, move e: DateEdit) {
+    match move e {
+        .Text(part,value) => match part {
+            .Day => f.day = move value
+            .Month => f.month = move value
+            .Year => f.year = move value
+            .Hour => f.hour = move value
+            .Minute => f.minute = move value
+        }
+        .Toggle => {
+            f.open = !f.open
+            if f.date() is .Some(d) { f.grid.cursor = d }
+        }
+        .Choose(action) => if f.open {
+            if action is .Pick(_) { f.grid.start = .None; f.grid.end = .None }
+            f.grid.apply(action)
+            if action is .Pick(d) && d.valid() { set_day(mut f,d); f.open = false }
+        }
+        .Step(part,next) => {
+            if part is .Hour | .Minute {
+                let minutes = f.minutes() ?? return
+                let step = if part is .Hour { 60u64 } else { 1u64 }
+                let n = (minutes + (if next { step } else { 1440-step }))%1440
+                f.hour = two_digits(n/60)
+                f.minute = two_digits(n%60)
+                return
+            }
+            let d = f.date() ?? return
+            if part is .Year {
+                let y = if next { std.num.min<u64>(9999,d.year+1) } else { std.num.max<u64>(1,d.year-1) }
+                let last = month_days(y,d.month)
+                set_day(mut f,CalendarDay { year: y,day: std.num.min<u64>(last,d.day),..d })
+            } else if part is .Month { set_day(mut f,d.month_step(next)) }
+            else { set_day(mut f,by_days(d,1,next)) }
+        }
+    }
+}
+
+priv fn segment_input<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: str, part: DatePart,
+    p: Palette, send: |move DateEdit| -> Msg) {
+    let style = field_style(mut v,p)
+    let width = if part is .Year { 70.0f32 } else { 48.0f32 }
+    v.field(key,label,value,ui.FieldSpec { w: .Fixed(width),h: .Fixed(p.metrics().control),style },
+        { move t => send(.Text(part,move t)) })
+    v.on_key(.Up,ui.Mods {},send(.Step(part,true)))
+    v.on_key(.Down,ui.Mods {},send(.Step(part,false)))
+}
+
+pub fn date_picker<Msg>(mut v: ui.View<Msg>, key: str, f: DateFields, locale: Locale, p: Palette,
+    send: |move DateEdit| -> Msg) {
+    let us = locale == .EnUS
+    let de = locale == .DeDE
+    let day = if us { "Day" } else if de { "Tag" } else { "Dzień" }
+    let month = if us { "Month" } else if de { "Monat" } else { "Miesiąc" }
+    let year = if us { "Year" } else if de { "Jahr" } else { "Rok" }
+    v.col(key,ui.Box { gap: p.tokens.space.tight }) { mut v =>
+        v.row("date",ui.Box { gap: p.tokens.space.seam }) { mut v =>
+            if us { segment_input(mut v,"m",month,f.month,.Month,p,send) }
+            segment_input(mut v,"d",day,f.day,.Day,p,send)
+            if !us { segment_input(mut v,"m",month,f.month,.Month,p,send) }
+            segment_input(mut v,"y",year,f.year,.Year,p,send)
+            button(mut v,"toggle",if us { "Calendar" } else if de { "Kalender" } else { "Kalendarz" },.Normal,p,send(.Toggle))
+            if f.open { v.describe(ui.EXPANDED,"") }
+        }
+        if f.date() is .None {
+            let warn = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.warning)
+            v.text("invalid",if us { "Invalid date" } else if de { "Ungültiges Datum" } else { "Nieprawidłowa data" },warn)
+        }
+        if f.open {
+            v.key(.Escape,ui.Mods {},send(.Toggle))
+            calendar(mut v,"grid",f.grid,locale,p,{ action => send(.Choose(action)) })
+        }
+    }
+}
+
+pub fn time_field<Msg>(mut v: ui.View<Msg>, key: str, f: DateFields, locale: Locale, p: Palette,
+    send: |move DateEdit| -> Msg) {
+    let us = locale == .EnUS
+    let de = locale == .DeDE
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+    v.row(key,ui.Box { gap: p.tokens.space.tight,align: .Center }) { mut v =>
+        segment_input(mut v,"h",if us { "Hour" } else if de { "Stunde" } else { "Godzina" },f.hour,.Hour,p,send)
+        v.text("colon",":",text)
+        segment_input(mut v,"min",if us { "Minute" } else if de { "Minute" } else { "Minuta" },f.minute,.Minute,p,send)
+        if f.minutes() is .None { v.text("invalid","00:00 – 23:59",text) }
+    }
+}

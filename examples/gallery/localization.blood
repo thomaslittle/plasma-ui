@@ -80,5 +80,9 @@ fn language_example(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
         v.describe_locale(locale.tag())
         words.search_select_editor(mut v,"apps",title,APPS,demo.app,s.choosing,s.search,s.editor,p,
             { e => .Select(e) },{ move change => .Filter(move change) })
+        plasma.editable(mut v,"rename","Title",s.label_edit,p,{ move e => .Rename(move e) })
+        plasma.date_picker(mut v,"picker",s.fields,locale,p,{ move e => .DateInput(move e) })
+        plasma.time_field(mut v,"time",s.fields,locale,p,{ move e => .DateInput(move e) })
+        plasma.calendar(mut v,"dates",s.dates,locale,p,{ e => .Calendar(e) })
     }
 }

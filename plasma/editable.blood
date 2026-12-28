@@ -1,0 +1,50 @@
+namespace plasma
+
+pub enum EditRequest { Begin, Draft(str), Commit, Cancel }
+
+/// Leave the saved value alone until Commit. Repeated Begin keeps the draft.
+pub struct Editable {
+    value: str
+    draft: Option<str> = .None
+}
+
+pub fn Editable.apply(mut e: Editable, move request: EditRequest) -> bool {
+    match move request {
+        .Begin => if e.draft is .None { e.draft = .Some(e.value.clone()) }
+        .Draft(text) => if e.draft is .Some(_) { e.draft = .Some(move text) }
+        .Cancel => e.draft = .None
+        .Commit => {
+            if e.draft is .Some(t) {
+                if t.trim().len == 0 { return false }
+                e.value = t.clone()
+                e.draft = .None
+                return true
+            }
+        }
+    }
+    false
+}
+
+pub fn Editable.target(e: Editable, owner: ui.Id) -> ui.Id {
+    owner.child(if e.draft is .None { "read" } else { "write" })
+}
+
+pub fn editable<Msg>(mut v: ui.View<Msg>, key: str, name: str, e: Editable, p: Palette,
+    send: |move EditRequest| -> Msg) {
+    v.col(key,ui.Box { gap: p.tokens.space.tight }) { mut v =>
+        if e.draft is .Some(t) {
+            v.field("write",name,t,ui.FieldSpec { h: .Fixed(p.metrics().control),style: field_style(mut v,p) },
+                { move value => send(.Draft(move value)) })
+            v.on_key(.Enter,ui.Mods {},send(.Commit))
+            v.on_key(.Escape,ui.Mods {},send(.Cancel))
+        } else {
+            button(mut v,"read",e.value,.Quiet,p,send(.Begin))
+            v.describe(0u8,name)
+            v.on_key(.F { n: 2 },ui.Mods {},send(.Begin))
+            v.on_input(|move event| match event.kind {
+                .Down { button: .Left,clicks } => if clicks == 2u32 { .Send(send(.Begin)) } else { .Pass }
+                _ => .Pass
+            })
+        }
+    }
+}

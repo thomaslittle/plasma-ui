@@ -1,0 +1,174 @@
+namespace plasma
+
+/// A civil date without a clock or a time zone.
+@derive(Copy, Eq)
+pub struct CalendarDay { year: u64, month: u64, day: u64 }
+
+fn month_days(y: u64, m: u64) -> u64 {
+    match m {
+        2 => if y%400 == 0 || (y%4 == 0 && y%100 != 0) { 29 } else { 28 }
+        4 | 6 | 9 | 11 => 30
+        _ => 31
+    }
+}
+
+pub fn CalendarDay.valid(d: CalendarDay) -> bool {
+    d.year >= 1 && d.year <= 9999 && d.month >= 1 && d.month <= 12 &&
+        d.day > 0 && d.day <= month_days(d.year,d.month)
+}
+
+priv fn day_number(d: CalendarDay) -> u64 { d.year*10000+d.month*100+d.day }
+
+/// Clamp to the last day of the destination month, including leap years.
+pub fn CalendarDay.month_step(d: CalendarDay, next: bool) -> CalendarDay {
+    if !d.valid() { return d }
+    let n = (d.year-1)*12+d.month-1
+    if next {
+        if n == 119987 { return d }
+        n += 1
+    } else {
+        if n == 0 { return d }
+        n -= 1
+    }
+    let y = n/12+1
+    let m = n%12+1
+    CalendarDay { year: y,month: m,day: std.num.min<u64>(d.day,month_days(y,m)) }
+}
+
+fn by_days(d: CalendarDay, n: u64, next: bool) -> CalendarDay {
+    let result = d
+    for _ in 0..n {
+        if next {
+            if result.day < month_days(result.year,result.month) { result.day += 1 }
+            else {
+                let adjacent = result.month_step(true)
+                if adjacent == result { break }
+                result = CalendarDay { day: 1,..adjacent }
+            }
+        } else if result.day > 1 { result.day -= 1 }
+        else {
+            let adjacent = result.month_step(false)
+            if adjacent == result { break }
+            result = CalendarDay { day: month_days(adjacent.year,adjacent.month),..adjacent }
+        }
+    }
+    result
+}
+
+priv fn first_column(d: CalendarDay, locale: Locale) -> u64 {
+    let y = d.year-1
+    let days = 365*y+y/4-y/100+y/400
+    for m in 1..d.month { days += month_days(d.year,m) }
+    (days + (if locale == .EnUS { 1u64 } else { 0u64 }))%7
+}
+
+@derive(Copy, Eq)
+pub enum CalendarEvent { Focus(CalendarDay), Pick(CalendarDay) }
+
+/// Pick once to start a range, again to finish. Movement preserves selection.
+pub struct Calendar {
+    cursor: CalendarDay
+    start: Option<CalendarDay> = .None
+    end: Option<CalendarDay> = .None
+}
+
+pub fn Calendar.apply(mut c: Calendar, event: CalendarEvent) {
+    let d = match event { .Focus(day) => day, .Pick(day) => day }
+    if !d.valid() { return }
+    c.cursor = d
+    if event is .Focus(_) { return }
+    if c.start is .Some(a) {
+        if c.end is .None {
+            if day_number(d) < day_number(a) { c.start = .Some(d); c.end = .Some(a) }
+            else { c.end = .Some(d) }
+            return
+        }
+    }
+    c.start = .Some(d)
+    c.end = .None
+}
+
+pub fn Calendar.selected(c: Calendar, d: CalendarDay) -> bool {
+    let a = c.start ?? return false
+    let b = c.end ?? a
+    d.valid() && day_number(d) >= day_number(a) && day_number(d) <= day_number(b)
+}
+
+pub fn calendar_day_id(owner: ui.Id, d: CalendarDay, locale: Locale) -> ui.Id {
+    if !d.valid() { return owner }
+    owner.child("week${(first_column(d,locale)+d.day-1)/7}").child("day${d.day}").child("target")
+}
+
+priv fn month_label(locale: Locale, m: u64) -> str {
+    let en = ["January","February","March","April","May","June","July","August","September","October","November","December"]
+    let de = ["Januar","Februar","März","April","Mai","Juni","Juli","August","September","Oktober","November","Dezember"]
+    let pl = ["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec","Lipiec","Sierpień","Wrzesień","Październik","Listopad","Grudzień"]
+    match locale { .EnUS => en[m-1].clone(), .DeDE => de[m-1].clone(), .PlPL => pl[m-1].clone() }
+}
+
+pub fn calendar<Msg>(mut v: ui.View<Msg>, key: str, c: Calendar, locale: Locale, p: Palette, send: |CalendarEvent| -> Msg) {
+    let d = c.cursor
+    if !d.valid() { return }
+    let skip = first_column(d,locale)
+    let last = month_days(d.year,d.month)
+    let title = "${month_label(locale,d.month)} ${d.year}"
+    let labels = match locale {
+        .EnUS => ["Su","Mo","Tu","We","Th","Fr","Sa"]
+        .DeDE => ["Mo","Di","Mi","Do","Fr","Sa","So"]
+        .PlPL => ["Pn","Wt","Śr","Cz","Pt","So","Nd"]
+    }
+    let height = p.metrics().control
+    let head = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.text)
+    let label = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    v.col(key,ui.Box { gap: p.tokens.space.seam }) { mut v =>
+        v.row("month",ui.Box { align: .Center }) { mut v =>
+            let prev = d.month_step(false)
+            let next = d.month_step(true)
+            button_with(mut v,"prev",if prev == d { "–" } else { month_label(locale,prev.month) },
+                ButtonSpec { disabled: prev == d },p,send(.Focus(prev)))
+            v.space()
+            v.text("title",title,head)
+            v.describe_heading()
+            v.space()
+            button_with(mut v,"next",if next == d { "–" } else { month_label(locale,next.month) },
+                ButtonSpec { disabled: next == d },p,send(.Focus(next)))
+        }
+        v.row("names",ui.Box { h: .Fixed(height) }) { mut v =>
+            for j in 0..7u64 {
+                v.row("col${j}",ui.Box { w: .Fill,justify: .Center,align: .Center }) { mut v =>
+                    v.text("name",labels[j],label)
+                }
+            }
+        }
+        for week in 0..((skip+last+6)/7) {
+            v.row("week${week}",ui.Box { h: .Fixed(height) }) { mut v =>
+                for col in 0..7u64 {
+                    let slot = week*7+col
+                    if slot < skip || slot >= skip+last { v.spacer("gap${col}",.Fill,.Fill); continue }
+                    let day = CalendarDay { day: slot-skip+1,..d }
+                    let active = c.selected(day)
+                    let style = v.style(ui.Style { bg: .Some(if active { p.selected_fill() } else { ink(p.surface) }),
+                        hover_bg: .Some(ink(p.hover)),border_w: p.tokens.interaction.stroke,border: .Some(ui.Color.clear()),
+                        pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.row,font: ui.Font.sized(0.0,0u8),
+                        color: .Some(ui.Color.clear()) })
+                    v.stack("day${day.day}",ui.Box { w: .Fill,h: .Fill }) { mut v =>
+                        v.button_box("target","${day.day} ${title}",.Fill,.Fill,style,send(.Pick(day)))
+                        v.describe(if active { ui.SELECTED | ui.SELECTABLE } else { ui.SELECTABLE },"")
+                        v.on_key(.Left,ui.Mods {},send(.Focus(by_days(day,1,v.rtl()))))
+                        v.on_key(.Right,ui.Mods {},send(.Focus(by_days(day,1,!v.rtl()))))
+                        v.on_key(.Up,ui.Mods {},send(.Focus(by_days(day,7,false))))
+                        v.on_key(.Down,ui.Mods {},send(.Focus(by_days(day,7,true))))
+                        v.on_key(.Home,ui.Mods {},send(.Focus(by_days(day,col,false))))
+                        v.on_key(.End,ui.Mods {},send(.Focus(by_days(day,6-col,true))))
+                        v.on_key(.PageUp,ui.Mods {},send(.Focus(day.month_step(false))))
+                        v.on_key(.PageDown,ui.Mods {},send(.Focus(day.month_step(true))))
+                        v.row("face",ui.Box { align: .Center,justify: .Center,h: .Fill }) { mut v =>
+                            v.decorative()
+                            v.text("number","${day.day}",if active { head } else { label })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,81 @@
+namespace gallery.tests
+
+test "calendar clamps leap years and counts a reversed range across months" {
+    let first = plasma.CalendarDay { year: 2000,month: 1,day: 31 }
+    let leap = first.month_step(true)
+    assert leap.day == 29 && leap.month == 2
+    let common = plasma.CalendarDay { year: 1900,..first }
+    assert common.month_step(true).day == 28
+    let c = plasma.Calendar { cursor: first }
+    c.apply(.Pick(leap))
+    c.apply(.Focus(first))
+    assert !c.selected(first)
+    c.apply(.Pick(first))
+    assert c.selected(first) && c.selected(leap)
+    assert c.selected(plasma.CalendarDay { day: 12,..leap })
+    assert !c.selected(plasma.CalendarDay { day: 30,..leap })
+    c.apply(.Pick(first))
+    assert c.end is .None && !c.selected(leap)
+}
+
+priv fn month_view(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    plasma.calendar(mut v,"month",s.dates,.EnUS,s.palette(),{ e => .Calendar(e) })
+}
+
+priv fn change_date(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Calendar(e) {
+        s.dates.apply(e)
+        cmds.focus(plasma.calendar_day_id(ui.key("month"),s.dates.cursor,.EnUS))
+    }
+    move cmds
+}
+
+test "calendar keyboard focus follows leap day into March" {
+    let day = plasma.CalendarDay { year: 2024,month: 2,day: 29 }
+    let s = gallery.State { dates: plasma.Calendar { cursor: day } }
+    let w = ui.Scene.new<gallery.Msg>(480.0,340.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},month_view)
+    let r = w.rect_of(plasma.calendar_day_id(ui.key("month"),day,.EnUS)) ?? ui.Rect.zero()
+    assert r.w >= 24.0 && r.h >= 24.0
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },month_view,change_date)
+    w.input_with(mut s,.Up { x,y },month_view,change_date)
+    assert s.dates.selected(day)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},month_view)
+    w.input_with(mut s,.Key { key: .Right },month_view,change_date)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},month_view)
+    assert s.dates.cursor.month == 3 && s.dates.cursor.day == 1
+    assert w.focused() == plasma.calendar_day_id(ui.key("month"),s.dates.cursor,.EnUS)
+}
+
+test "time segments carry over midnight and invalid dates stay drafts" {
+    let d = plasma.CalendarDay { year: 2024,month: 2,day: 29 }
+    let f = plasma.DateFields { year: "2024",month: "02",day: "29",hour: "23",minute: "59",
+        grid: plasma.Calendar { cursor: d } }
+    f.edit(.Step(.Minute,true))
+    assert f.minutes() == .Some(0)
+    f.edit(.Step(.Hour,false))
+    assert f.minutes() == .Some(1380)
+    f.edit(.Text(.Minute,"60"))
+    assert f.minutes() is .None
+    f.edit(.Step(.Year,true))
+    assert f.day == "28" && f.year == "2025"
+    f.edit(.Text(.Day,"29"))
+    assert f.date() is .None
+    f.edit(.Toggle)
+    f.edit(.Choose(.Pick(d)))
+    assert !f.open && f.date() == .Some(d)
+}
+
+test "editable discards drafts on cancel and validates before commit" {
+    let e = plasma.Editable { value: "Original" }
+    assert !e.apply(.Begin)
+    assert !e.apply(.Draft("  "))
+    assert !e.apply(.Commit) && e.value == "Original"
+    assert !e.apply(.Cancel) && e.draft is .None
+    assert !e.apply(.Begin)
+    assert !e.apply(.Draft("Revised"))
+    assert e.apply(.Commit) && e.value == "Revised" && e.draft is .None
+}

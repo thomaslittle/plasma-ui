@@ -1096,6 +1096,24 @@ Call `cursor.apply(event, column_count, cell_count, visible_rows)` on each event
 
 `TableSort.choose` toggles the current column or starts another in ascending order. `order` returns a stable lexicographic permutation for small complete datasets. Cache it when the input changes. Use a domain comparator for numeric values and dates. The [Status example](../examples/gallery/table.blood) uses zero-padded counts. For an empty slice, the caller supplies the message.
 
+## Calendar
+
+Use `plasma.calendar` with a `Calendar` whose cursor is a valid `CalendarDay` in years 1 through 9999. Pass each `CalendarEvent` to `apply`, then focus `calendar_day_id(owner, cursor, locale)` after rendering. A first pick sets the start. A second completes the inclusive range in either direction. The next pick starts again.
+
+Arrow keys move by day or week. Home and End follow the locale’s week boundaries, Sunday in US English and Monday in German and Polish. Page Up and Page Down clamp to the last available day in the next displayed month. Changing the cursor leaves the selection intact. See the [localization gallery](../examples/gallery/localization.blood).
+
+## Date Picker
+
+Use `date_picker` with `DateFields`. Route `DateEdit` to `edit`. `date()` returns `None` for an incomplete or invalid draft. The disclosure opens a calendar at the last valid date and Escape closes it. Focus `calendar_day_id` on opening and restore the toggle after a pick. The separate `calendar` control supports ranges.
+
+### Editable
+
+`editable` pairs a read button with a single-line field. F2 or activation begins editing. Double-clicking also opens the field. Send `EditRequest` to `Editable.apply` and restore focus to `target(owner)` on a mode change. Enter commits a nonblank draft. Escape discards it. Persist only when `apply` returns true.
+
+## Time Field
+
+`time_field` uses `DateFields` for two editable segments. `minutes()` returns the number of minutes after midnight or `None` during invalid input. Up and Down increment the focused segment and wrap at midnight. The civil date stays unchanged. Segment names follow the locale.
+
 ## Migrating from 0.1.0
 
 The original helper signatures remain available. The larger palette is borrowed and no longer derives `Copy`. Use `.clone()` when taking a second owned copy. Exhaustive matches on `Action` need the new Warning arm. The original regular button height was 27 points. The local [density pass](density.md) uses 28 points for Regular and retains 24 for Compact. The unit of distribution is the complete `plasma` folder with its manifest.
