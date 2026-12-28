@@ -13,7 +13,7 @@ Use this guide to add Plasma to a new Blood app and open a window that shows it 
 | Platforms | Linux x86-64 is tested. The app in this guide was [run on one Windows x86-64 machine](#what-is-proven-on-windows). The gallery is Linux only. |
 | Stability | Experimental, with [no compatibility promise](#versions-and-stability). |
 
-`main` has buttons, switches, checkboxes, segments, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. Alert Dialog is unfinished. The [Rust port](../rust/README.md) is a separate library in progress.
+`main` has buttons, switches, checkboxes, segments, horizontal page tabs, labeled fields, searchable selects, sliders, toggles, popovers, dialogs, dragging, theme tokens and keyboard focus tools. Other guides may still call some of these local or working-tree features. They are now on `main`. [Alert Dialog](alert-dialog.md) supports cancellation and retry. The [Rust port](../rust/README.md) is a separate library in progress.
 
 ## Prepare Linux
 
@@ -289,7 +289,7 @@ Set `toolchain: "0.0.25"` in your own workspace to use it. This repository's scr
 
 ## Versions and stability
 
-Plasma makes no compatibility promise. It has no changelog, deprecation period or release schedule. Blood also describes itself as early pre-alpha, with no backward compatibility before 1.0.
+Plasma makes no compatibility promise. The [changelog](../CHANGELOG.md) records changes for applications. There is no deprecation period or release schedule. Blood also describes itself as early pre-alpha, with no backward compatibility before 1.0.
 
 - **Update when you are ready.** `package.lock` keeps the same commit until you run `blood pkg update plasma`. To hold one commit permanently, use `rev` instead of `branch`. The version number alone does not identify the code. `main` has 22 more library files than `83417068f153`, and both say 0.2.0.
 - **Read before updating.** The [migration notes](api.md#migrating-from-010) list known source changes since 0.1.0. Compare `plasma/` between revisions for anything newer.

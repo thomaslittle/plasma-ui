@@ -121,3 +121,40 @@ test "disabled or collapsed sliders emit no messages even when activated by ID" 
         assert s.messages == 0 && w.focused() != id
     }
 }
+
+priv fn rtl_range(s: RangeModel, mut v: ui.View<f32>) {
+    let style = plasma.direction_style(mut v,.RightToLeft)
+    v.col("rtl",ui.Box { style }) { mut v =>
+        plasma.slider(mut v,"gain","Gain",s.value,"5",s.spec,plasma.Palette {},{ n => n })
+    }
+}
+
+test "RTL mirrors horizontal slider arrows but keeps vertical gain and logical bounds" {
+    for vertical in [false,true] {
+        let s = RangeModel { spec: plasma.SliderSpec { max: 10.0,step: 1.0,vertical },value: 5.0 }
+        let w = ui.Scene.new<f32>(260.0,240.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},rtl_range)
+        w.input_with(mut s,.Focus(plasma.slider_id(ui.key("rtl").child("gain"))),rtl_range,propose)
+        for key in [ui.KeyIn.Right,ui.KeyIn.Left,ui.KeyIn.Up,ui.KeyIn.Down,ui.KeyIn.Home,ui.KeyIn.End] {
+            let expected = match key {
+                .Right => if vertical { 6.0f32 } else { 4.0f32 }
+                .Left => if vertical { 4.0f32 } else { 6.0f32 }
+                .Up => 6.0f32
+                .Down => 4.0f32
+                .Home => 0.0f32
+                _ => 10.0f32
+            }
+            w.input_with(mut s,.Key { key },rtl_range,propose)
+            assert s.proposed == expected && s.value == 5.0
+        }
+        assert s.messages == 6
+        if vertical {
+            let track = w.rect_of(plasma.slider_id(ui.key("rtl").child("gain"))) ?? ui.Rect.zero()
+            let x = track.x+track.w*0.5
+            let y = track.y+track.h*0.5
+            w.input_with(mut s,.Wheel { x,y,dy: -20.0 },rtl_range,propose)
+            assert s.messages == 7 && s.proposed == 6.0 && s.value == 5.0
+        }
+    }
+}

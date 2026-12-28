@@ -1,6 +1,15 @@
 # Plasma 0.2.0 API
 
-This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0. The library lives in [controls.blood](../plasma/controls.blood), [selection.blood](../plasma/selection.blood), [forms.blood](../plasma/forms.blood), [focus.blood](../plasma/focus.blood), [scopes.blood](../plasma/scopes.blood), [keyboard.blood](../plasma/keyboard.blood), [announcements.blood](../plasma/announcements.blood) and [activity.blood](../plasma/activity.blood). The local workspace adds [Slider](../plasma/slider.blood), [Toggle](../plasma/toggle.blood), [level indicators](../plasma/level.blood) and [drag sessions](../plasma/drag.blood) after that Git pin. The package has no entry point, declares `caps: []` and exports no native callbacks.
+This guide targets [Plasma 0.2.0 on Blood 0.0.24](consumer.md#verified-git-dependency). Input Overlay uses an [earlier local snapshot](consumer.md#next-pin-for-input-overlay) of 0.2.0. Check the file hashes before relying on this workspace's newer APIs. Its last Git pin was 0.1.0.
+
+| Library area | Source files |
+| --- | --- |
+| Appearance | [controls](../plasma/controls.blood), [density](../plasma/density.blood), [direction](../plasma/direction.blood), [layout](../plasma/layout.blood), [theme](../plasma/theme.blood), [tokens](../plasma/tokens.blood), [transition](../plasma/transition.blood) |
+| Content and inputs | [activity](../plasma/activity.blood), [drag](../plasma/drag.blood), [forms](../plasma/forms.blood), [level](../plasma/level.blood), [localization](../plasma/localization.blood), [selection](../plasma/selection.blood), [slider](../plasma/slider.blood), [toggle](../plasma/toggle.blood) |
+| Focus and host | [announcements](../plasma/announcements.blood), [focus](../plasma/focus.blood), [keyboard](../plasma/keyboard.blood), [root](../plasma/root.blood), [schedule](../plasma/schedule.blood), [scopes](../plasma/scopes.blood), [slot](../plasma/slot.blood) |
+| Layers | [alert](../plasma/alert.blood), [dialog](../plasma/dialog.blood), [layer](../plasma/layer.blood), [placement](../plasma/placement.blood), [popover](../plasma/popover.blood), [popup](../plasma/popup.blood), [portal](../plasma/portal.blood), [shortcut sheet](../plasma/shortcut_sheet.blood), [stack](../plasma/stack.blood) |
+
+The package has no entry point, declares `caps: []` and exports no native callbacks.
 
 ## Optional Wayland host
 
@@ -73,7 +82,7 @@ Start with `plasma.Palette {}`, `plasma.Palette.light()` or `plasma.Palette.cont
 | --- | --- |
 | `background`, `surface`, `control`, `hover` | Window, panel, interactive surface and hover fill |
 | `border`, `outline` | Dividers and the outlines of panels and cards |
-| `field_edge` | The edge of text fields and select triggers, 3:1 or better against the page, surfaces and the control fill |
+| `field_edge` | The edge of text fields and select triggers, 3:1 or better against the page, surfaces and the control fill; a disabled select trigger keeps the quieter `outline` edge |
 | `focus` | Focus and pressed outlines on neutral controls, independent of accent |
 | `text`, `muted` | Primary and secondary labels |
 | `accent`, `active_thumb` | Selected fill and its foreground |
@@ -283,6 +292,8 @@ Moving the pointer toward an open submenu keeps it open while crossing other ent
 
 ## Dialog
 
+`Dialog.body_padding` sets the scrollable content insets and defaults to three logical points on every edge. `Dialog.with_intro` accepts a callback before the body for controls that stay below the title as the content scrolls.
+
 Search for **Dialog** in the gallery and open **Focus trap → Open shortcuts**. Try **Navigation** for a short dialog. In **Workspace**, Shift+Tab from Close reaches the last action. Page Down or the wheel scrolls the list under the fixed header. Workspace ignores an outside click. Escape or Close returns to the group list.
 
 Use [Dialog](../plasma/dialog.blood) inside the current window's Layer plane. Keep the trigger in the base scene. Enter with `RootView.enter`, the [portal](#portal) destination as the entry key, and a snapshot of the live parent and child focus orders. Put `plasma.focus_close_id(entry.key)` first for a safe fallback. Set `entry.initial` to choose another enabled action.
@@ -309,7 +320,7 @@ See the [working gallery](../examples/gallery/focus.blood), [checks](dialog.md) 
 
 Use `Dialog.with_footer` with the same arguments as `Dialog.render`, followed by a second view callback for the footer. The header and footer stay visible as the body scrolls. Keep the footer short enough to leave room for content at the smallest supported height. The gallery shows a shortcut count and pin status in **Focus trap → Open shortcuts → Workspace**.
 
-Place actions directly inside the footer and append their IDs to the dialog focus order. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
+Put one action in the footer or group several in a nested row. Append their full IDs to the dialog focus order. Below 200 logical points of panel height the description scrolls with the body to reserve one control height for the viewport. For a button keyed `apply`, use `plasma.dialog_footer(owner.id()).child("apply")`. Moving focus into the footer preserves the body's scroll position. Close returns the viewport to the top. The [tests](../examples/gallery/dialog_tests.blood) cover a fixed summary and a focusable footer action.
 
 ## Shortcut sheet
 
@@ -323,9 +334,11 @@ let rows = [
     plasma.ShortcutEntry { group: "Files", command: "Open", keys: "Ctrl+O", spoken: "Control O" },
     plasma.ShortcutEntry { group: "Files", command: "Save", keys: "Ctrl+S", spoken: "Control S" }
 ]
-let _ = sheet.dialog.render(mut v,root,portal,"reference",p,words,
-    { request => .Dismiss(request) }) { mut v =>
-    sheet.body(mut v,p,words,rows,query,{ move text => .Filter(move text) })
+let _ = sheet.dialog.with_intro(mut v,root,portal,"reference",p,words,
+    { request => .Dismiss(request) },{ mut v =>
+    sheet.search(mut v,p,query,{ move text => .Filter(move text) })
+}) { mut v =>
+    plasma.shortcut_rows(mut v,p,rows,query,words.empty)
 }
 ```
 
@@ -592,7 +605,7 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `card_surface(p, edge = .None)` | Takes no view argument. Returns the same unregistered `ui.Style` for callers that need to add clipping or hover behavior. |
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
-| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. |
+| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. Keyboard focus draws Blood's ring just outside the button, in the window theme's text color, so set the window theme to match the palette. |
 | `toggle(key, label, spec, p, move msg, name)` | [Controlled two-state button](#controlled-toggle). The final argument is optional. |
 | `level(key, value, spec, p, label, formatted)` | [Read-only normalized level](#level-indicators). Label and formatted value are optional. |
 | `slider(key, label, value, formatted, spec, p, change)` | [Controlled horizontal or vertical slider](#controlled-slider). The callback constructs a proposal from an `f32`. |
@@ -618,6 +631,15 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `picker(key, label, current, index, count, p, pick)` | Full display name and zero-based `u64` index/count. Previous and Next wrap. A single item disables both. Missing or stale selections show a message. Long names wrap onto additional lines. |
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
 
+Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
+
+The token gallery keeps the inherited card borderless and outlines the local sample. Both cards use the panel radius and card shadow. A supplied edge uses the interaction stroke width, even when the color is transparent.
+
+```blood
+let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
+let style = plasma.card_style(mut v,p,edge)
+```
+
 ### Quiet buttons on a custom surface
 
 The gallery uses this for Reset. A transparent button keeps the theme hover fill and focus treatment.
@@ -628,17 +650,6 @@ plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet
 ```
 
 ![Default, transparent and disabled buttons at both densities in dark, light and high contrast. Reset has keyboard focus in the first row.](quiet-buttons.png)
-
-### Card edges
-
-The token gallery keeps the inherited card borderless and outlines the local sample. Both cards use the panel radius and card shadow. A supplied edge uses the interaction stroke width, even when the color is transparent.
-
-```blood
-let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
-let style = plasma.card_style(mut v,p,edge)
-```
-
-Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
 
 ## Tabs
 
@@ -714,13 +725,14 @@ Use [SettingsRow](../plasma/settings_row.blood) for a label, optional detail and
 ```blood
 let row = plasma.SettingsRow { label: "Keyboard", detail: "Choose a layout.", row_min: 340.0 }
 row.render(mut v,"keyboard",plasma.Container.new(inner),p) { mut v,_axis =>
-    plasma.button(mut v,"choose","Choose layout",.Normal,p,.Choose)
+    plasma.button(mut v,"choose","Choose keyboard layout",.Normal,p,.Choose)
+    v.describe(0u8,row.detail)
 }
 ```
 
 Pass the parent’s actual width in logical points. At `row_min` and above the trailing slot hugs its content. Below that width it stacks below the text and offers the full width. Choose a threshold that leaves room for the longest translated control. The callback receives the axis so a field can use a fixed width in a row and fill a column. Keep the same key across layouts.
 
-The row adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
+Blood 0.0.24 has no labelled-by link between siblings. A screen reader focused on the control will not automatically announce the row's label or detail. Use a self-contained control name and attach the detail with `v.describe` when appropriate. The row leaves existing field values and semantics untouched. It adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
 
 ## Controlled Toggle
 
@@ -765,7 +777,7 @@ Pass a stable key, accessible name and current `f32` value. Supply the formatted
 
 ## Keyboard drag and drop
 
-Open **Keyboard navigation → Move Notes** in the gallery. Enter or Space picks up the file. Up and Down move between folders. Home and End choose the first and last available destinations. Enter or Space drops the file. Escape cancels. The source button keeps focus, so Tab still exits normally.
+Open **Keyboard navigation → Move Notes** in the gallery. Enter or Space picks up the file. Up and Down move between folders. Home and End choose the first and last available destinations. Enter or Space drops the file. Escape cancels. The source button keeps focus while choosing a destination. Tab moves focus normally and cancels the pickup. Losing focus by any other route cancels it too.
 
 Use [KeyboardDrag](../plasma/keyboard_drag.blood) with the same stable IDs and `DragAction` handler as a [pointer drag](#in-window-drag-and-drop). Keep one session per active source. Supply unique `DropSite` IDs in reading order and disable invalid destinations. Reordering preserves the current target. Change the revision when membership or eligibility changes. Cancel the session on teardown, loss of the source or a switch to pointer dragging.
 

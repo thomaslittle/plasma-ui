@@ -8,3 +8,33 @@ test "the edge of a field stands out at 3:1 in every built-in theme" {
         }
     }
 }
+
+priv fn edge_names(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("edges",ui.Box { gap: 6.0 }) { mut v =>
+        plasma.select(mut v,"some","Keyboard",["USB keyboard"],0,false,p,{ e => .Select(e) })
+        plasma.select(mut v,"none","Keyboard",[],0,false,p,{ e => .Select(e) })
+    }
+}
+
+priv fn edge_of(w: ui.Scene<gallery.Msg>, id: ui.Id) -> ui.Style {
+    for i in 0..w.slab.v.decl.len() {
+        if w.slab.v.decl.id[i] == id { return w.slab.v.decl.style_of(i) }
+    }
+    assert false
+    ui.Style {}
+}
+
+test "a select trigger has the field edge, and the quieter outline when disabled" {
+    for mode in 0..3u64 {
+        let s = gallery.State { theme: mode }
+        let p = s.palette()
+        let w = ui.Scene.new<gallery.Msg>(360.0,200.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},edge_names)
+        let some = plasma.select_trigger_id(ui.key("edges").child("some"))
+        let none = plasma.select_trigger_id(ui.key("edges").child("none"))
+        assert edge_of(w,some).border == .Some(plasma.ink(p.field_edge))
+        assert edge_of(w,none).border == .Some(plasma.ink(p.outline))
+    }
+}

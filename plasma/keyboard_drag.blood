@@ -74,6 +74,10 @@ pub fn KeyboardDrag.route(mut d: KeyboardDrag, key: DragKey, source: u64, revisi
 /// pickup and drop for keyboard, pointer and accessibility clients alike.
 pub fn KeyboardDrag.bind<Msg>(d: KeyboardDrag, mut v: ui.View<Msg>, send: |DragKey| -> Msg) {
     if d.target is .None { return }
+    v.on_input(|move e| match e.kind {
+        .Blur => .Send(send(.Cancel))
+        _ => .Pass
+    })
     v.on_key(.Up,ui.Mods {},send(.Previous))
     v.on_key(.Down,ui.Mods {},send(.Next))
     v.on_key(.Home,ui.Mods {},send(.First))

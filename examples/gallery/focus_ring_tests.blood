@@ -1,0 +1,30 @@
+namespace gallery.tests
+
+priv fn ring_buttons(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("ring",ui.Box { gap: 8.0 }) { mut v =>
+        plasma.button(mut v,"primary","Primary",.Primary,p,.Click)
+        plasma.button(mut v,"normal","Normal",.Normal,p,.Click)
+        plasma.button(mut v,"quiet","Quiet",.Quiet,p,.Click)
+        plasma.button(mut v,"danger","Danger",.Danger,p,.Click)
+        plasma.button(mut v,"warning","Warning",.Warning,p,.Click)
+    }
+}
+
+priv fn ring_receive(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    s.update(move msg)
+    move cmds
+}
+
+test "Tab puts the focus ring around every kind of button" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(360.0,320.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},ring_buttons)
+    for name in ["primary","normal","quiet","danger","warning"] {
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },ring_buttons,ring_receive)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},ring_buttons)
+        assert w.focused() == ui.key("ring").child(name)
+        assert w.slab.shown.focus_anchor != ui.NO_NODE
+    }
+}

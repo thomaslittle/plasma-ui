@@ -91,7 +91,10 @@ pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonS
     } }
     let m = p.metrics()
     let h = m.height(spec.height)
+    // Blood draws its keyboard focus ring around the control a style names.
+    let id = v.scope_id().child(key)
     let style = v.style(ui.Style {
+        focus_for: id,
         bg: .Some(if clear { ui.Color.clear() } else { ink(fill) }), color: .Some(ink(fg)), radius: p.tokens.corners.control,
         border: .Some(if clear { ui.Color.clear() } else if spec.kind is .Normal && !spec.disabled { ink(p.border) } else { ink(fill) }), border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(if spec.kind is .Normal || spec.kind is .Quiet { p.focus } else { fg })),

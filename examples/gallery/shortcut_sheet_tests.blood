@@ -29,9 +29,23 @@ test "shortcut sheet filters groups, keys and spoken names without making comman
             w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
             sheet_step(mut w,s)
             assert w.focused() == field
+            let before = w.rect_of(field) ?? ui.Rect.zero()
             assert gallery.dialog_key(mut s,mut w,.PageDown,ui.Mods {})
             sheet_step(mut w,s)
             assert w.scroll_of(body) > 0.0
+            let order = [plasma.FocusTarget { id: plasma.focus_close_id(owner.id()) },plasma.FocusTarget { id: field }]
+            assert plasma.dialog_tab(mut w,s.root,owner,order,true) is .Some(id) && id == order[0].id
+            let _ = gallery.dialog_key(mut s,mut w,.PageDown,ui.Mods {})
+            sheet_step(mut w,s)
+            let after = w.rect_of(field) ?? ui.Rect.zero()
+            assert before.h > 0.0 && before.y == after.y && before.h == after.h
+            w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert w.focused() == plasma.focus_close_id(owner.id())
+            assert plasma.dialog_tab(mut w,s.root,owner,order,false) is .Some(id) && id == field
+            w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert w.focused() == field && w.scroll_of(body) > 0.0
             assert gallery.dialog_key(mut s,mut w,.PageUp,ui.Mods {})
             sheet_step(mut w,s)
             assert w.scroll_of(body) == 0.0

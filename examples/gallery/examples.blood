@@ -200,6 +200,7 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
         let defaults = plasma.SettingsRow { label: "Default settings", detail: "Turn on the keyboard and end the session." }
         defaults.render(mut v,"defaults",space,p) { mut v,_axis =>
             plasma.button(mut v,"restore","Restore defaults",.Normal,p,.Reset)
+            v.describe(0u8,defaults.detail)
         }
     }
     plasma.rule(mut v,"usage-line",p)

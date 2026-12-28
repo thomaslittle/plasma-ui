@@ -10,13 +10,13 @@ pub struct ShortcutEntry {
 }
 
 pub struct ShortcutSheet {
-    dialog: Dialog = Dialog { title: "Keyboard shortcuts", width: 428.0, max_height: 418.0, body_padding: ui.Insets { top: 10.0 } }
+    dialog: Dialog = Dialog { title: "Keyboard shortcuts", width: 428.0, max_height: 428.0, body_padding: ui.Insets { top: 6.0, bottom: 8.0 } }
     filter: str = "Filter shortcuts"
 }
 
 /// Include this and focus_close_id(owner) in the dialog's focus order.
 pub fn shortcut_filter_id(owner: ui.Id) -> ui.Id {
-    dialog_body(owner).child("filter")
+    owner.child("panel").child("intro").child("filter")
 }
 
 priv fn shortcut_matches(entry: ShortcutEntry, needle: str) -> bool {
@@ -26,7 +26,7 @@ priv fn shortcut_matches(entry: ShortcutEntry, needle: str) -> bool {
         std.text.contains(std.text.lower(entry.spoken),needle)
 }
 
-priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEntry], query: str, empty: str) {
+pub fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEntry], query: str, empty: str) {
     let needle = std.text.lower(query.trim())
     let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.muted)
     let label = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
@@ -62,10 +62,9 @@ priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEn
 
 /// Controlled reference only. Commands never register key bindings or add tab stops.
 @inline
-pub fn ShortcutSheet.body<Msg>(sheet: ShortcutSheet, mut v: ui.View<Msg>, p: Palette, words: Labels,
-    entries: [ShortcutEntry], query: str, edit: |move str| -> Msg) {
+pub fn ShortcutSheet.search<Msg>(sheet: ShortcutSheet, mut v: ui.View<Msg>, p: Palette, query: str, edit: |move str| -> Msg) {
+    v.spacer("filter-gap",.Fill,.Fixed(p.tokens.space.mini))
     let style = field_style(mut v,p)
     v.field("filter",sheet.filter,query,ui.FieldSpec { style, h: .Fixed(p.metrics().control) },
         { move text => edit(move text) })
-    shortcut_rows(mut v,p,entries,query,words.empty)
 }

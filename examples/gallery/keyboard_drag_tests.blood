@@ -18,6 +18,18 @@ test "keyboard drop skips unavailable destinations and rejects stale or replayed
     assert d.route(.Drop,7,2,[a]) is .Cancel
     assert d.route(.PickUp,7,2,[a]) is .Grab(7,false)
     assert d.route(.Drop,8,2,[a]) is .Cancel
+    let tail = plasma.DropSite { id: 9, disabled: true }
+    let edges = [off,a,b,tail]
+    assert d.route(.PickUp,7,2,edges) is .Grab(7,false)
+    assert d.route(.Last,7,2,edges) is .None && d.destination() is .Some(12)
+    assert d.route(.First,7,2,edges) is .None && d.destination() is .Some(33)
+    assert d.route(.Next,7,3,edges) is .Cancel
+    assert d.route(.PickUp,7,3,[b,a]) is .Grab(7,false)
+    assert d.route(.Previous,7,3,[plasma.DropSite { id: 12, disabled: true },a]) is .Cancel
+    assert d.route(.PickUp,7,3,[a,b]) is .Grab(7,false)
+    assert d.route(.Next,7,3,[b]) is .Cancel
+    assert d.route(.PickUp,7,3,[a,b]) is .Grab(7,false)
+    assert d.route(.Previous,8,3,[a,b]) is .Cancel
 }
 
 test "keyboard pickup announces its target and preserves the source on cancel and drop" {
@@ -27,6 +39,15 @@ test "keyboard pickup announces its target and preserves the source on cancel an
         let sh = ui.FakeShell {}
         let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
         let id = gallery.sample_id(gallery.KEYBOARD).child("move-file")
+        w.input_with(mut s,.Focus(id),gallery.draw,gallery.on)
+        w.input_with(mut s,.Key { key: .Space },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert s.keys.file.drag.destination() is .Some(1)
+        w.input_with(mut s,.Key { key: .Tab },gallery.draw,gallery.on)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        assert w.focused() != id && s.keys.file.drag.destination() is .None
+        let (_,notice) = s.feedback()
+        assert std.text.contains(notice,"cancelled") && s.keys.file.folder == 0
         w.input_with(mut s,.Focus(id),gallery.draw,gallery.on)
         for key in [ui.KeyIn.Space,.Down,.Up,.End,.Home,.Escape,.Enter,.Down,.Enter] {
             w.input_with(mut s,.Key { key },gallery.draw,gallery.on)

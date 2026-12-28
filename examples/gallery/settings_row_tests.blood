@@ -5,9 +5,11 @@ priv fn settings_example(s: gallery.State, mut v: ui.View<gallery.Msg>) {
     let style = plasma.direction_style(mut v,if s.keys.rtl { .RightToLeft } else { .LeftToRight })
     let space = plasma.Container.new(v.width())
     v.col("root",ui.Box { style }) { mut v =>
-        let row = plasma.SettingsRow { label: "Keyboard", detail: "Include keyboard commands during a session." }
+        let row = plasma.SettingsRow { label: "Keyboard controls for the current session and the next session",
+            detail: "Include keyboard commands when recording this session and keep the same setting for new sessions." }
         row.render(mut v,"row",space,p) { mut v,_axis =>
             plasma.button_with(mut v,"toggle","Toggle keyboard",plasma.ButtonSpec { disabled: s.locked },p,.Flip)
+            v.describe(if s.locked { ui.DISABLED } else { 0u8 },row.detail)
         }
         let label = plasma.SettingsRow { label: "Profile" }
         label.render(mut v,"profile",space,p) { mut v,axis =>
@@ -21,9 +23,9 @@ priv fn settings_example(s: gallery.State, mut v: ui.View<gallery.Msg>) {
 test "settings rows mirror and stack without stealing the trailing control's input" {
     for compact in [false,true] {
         for rtl in [false,true] {
-            for width in [230.0f32,450.0f32] {
+            for width in [230.0f32,319.0f32,320.0f32,450.0f32] {
                 let s = gallery.State { page: 4, compact, keys: gallery.KeyboardDemo { rtl }, enabled: false, value: "" }
-                let w = ui.Scene.new<gallery.Msg>(width,340.0)
+                let w = ui.Scene.new<gallery.Msg>(width,540.0)
                 let sh = ui.FakeShell {}
                 let _ = w.step_with(s,mut sh,ui.OutlineText {},settings_example)
                 let row = ui.key("root").child("row")
@@ -31,15 +33,25 @@ test "settings rows mirror and stack without stealing the trailing control's inp
                 let copy = w.rect_of(row.child("copy")) ?? ui.Rect.zero()
                 let button = w.rect_of(id) ?? ui.Rect.zero()
                 assert copy.h > 0.0 && button.w > 0.0 && button.x >= 0.0 && button.right() <= width
-                if width < 320.0 { assert button.y >= copy.bottom() }
+                let title = w.rect_of(row.child("copy").child("label")) ?? ui.Rect.zero()
+                let note = w.rect_of(row.child("copy").child("detail")) ?? ui.Rect.zero()
+                assert title.h > 0.0 && note.y >= title.bottom() && note.bottom() <= copy.bottom()
+                if width == 320.0 { assert title.h > 22.0 && note.h > 22.0 }
+                if width < 320.0 {
+                    assert button.y >= copy.bottom()
+                    if rtl { assert button.right() == width } else { assert button.x == 0.0 }
+                }
                 else if rtl { assert button.right() <= copy.x }
                 else { assert button.x >= copy.right() }
                 assert std.text.contains(w.a11y.speak(id),"Toggle keyboard")
+                assert std.text.contains(w.a11y.speak(id),"Include keyboard commands")
                 w.input_with(mut s,.Activate { id },settings_example,gallery.on)
                 assert s.enabled
                 let profile = ui.key("root").child("profile")
                 assert w.a11y.node(profile.child("copy").child("detail")) is .None
                 let field = profile.child("trailing").child("editor")
+                let editor = w.rect_of(field) ?? ui.Rect.zero()
+                assert editor.w == (if width < 320.0 { width } else { 140.0f32 })
                 w.input_with(mut s,.Focus(field),settings_example,gallery.on)
                 w.input_with(mut s,.Commit { text: "Desk" },settings_example,gallery.on)
                 assert s.value == "Desk"

@@ -171,9 +171,12 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
             plasma.ShortcutEntry { group: "Editing", command: "Select all", keys: "Ctrl+A", spoken: "Control A" }
         ]
         let host = plasma.Portal { host: ui.key("shell"), origin: sample_id(FOCUS).child("reference"), owner }
-        let _ = sheet.dialog.render(mut v,root,host,"reference",p,plasma.Labels {},
-            { r => .Trap(.Dismiss(r)) }) { mut v =>
-            sheet.body(mut v,p,plasma.Labels {},rows,demo.query,{ move text => .ShortcutQuery(owner,move text) })
+        let words = plasma.Labels {}
+        let _ = sheet.dialog.with_intro(mut v,root,host,"reference",p,words,
+            { r => .Trap(.Dismiss(r)) },{ mut v =>
+            sheet.search(mut v,p,demo.query,{ move text => .ShortcutQuery(owner,move text) })
+        }) { mut v =>
+            plasma.shortcut_rows(mut v,p,rows,demo.query,words.empty)
         }
     } else if owner.id() == ui.key("shell").child("pin") {
         let question = if demo.workspace {

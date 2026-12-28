@@ -103,6 +103,7 @@ test "loop selection and keyboard focus commit before presentation and survive r
             assert !std.text.contains(w.a11y.speak(button),"checked")
             s.motion.advance(mut w,250_000_000)
             let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
+            assert s.motion.knob.value() == 0.0 && s.motion.knob.wakeup() is .Idle
             assert s.motion.slide.value() == 0.0 && s.motion.slide.wakeup() is .Idle
             assert w.step_with(s,mut shell,ui.OutlineText {},draw) is .Idle && !w.wants_frame()
         }
@@ -123,18 +124,26 @@ test "a mode change settles a live slide and navigation disarms the demo" {
     w.input_with(mut s,.Down { x,y },draw,on)
     w.input_with(mut s,.Up { x,y },draw,on)
     s.motion.advance(mut w,0)
-    s.motion.advance(mut w,125_000_000)
+    s.motion.advance(mut w,62_500_000)
     let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
-    assert s.motion.outro && s.motion.slide.value() == 0.5
+    assert s.motion.outro && s.motion.knob.value() == 0.5 && s.motion.slide.value() < 0.5
     w.input_with(mut s,.Focus(plasma.segment_id(prefs,0)),draw,on)
     for i in [1u64,2,0] {
         w.input_with(mut s,.Key { key: .Right },draw,on)
-        s.motion.advance(mut w,125_000_001)
+        s.motion.advance(mut w,62_500_001)
         let _ = w.step_with(s,mut shell,ui.OutlineText {},draw)
         assert s.motion.mode == i && w.focused() == plasma.segment_id(prefs,i)
         assert w.motion.pref == s.motion.preference() && w.focus_visible()
         assert s.motion.knob.value() == 1.0 && s.motion.knob.wakeup() is .Idle
-        assert s.motion.slide.value() == 1.0 && s.motion.slide.wakeup().wait_ms(125_000_001,90) == 90
+        assert s.motion.slide.value() == 1.0 && s.motion.slide.wakeup().wait_ms(62_500_001,90) == 90
+        if i == 1 {
+            s.update(.Outro)
+            s.motion.advance(mut w,62_500_001)
+            assert !s.motion.outro && s.motion.knob.value() == 0.0 && s.motion.knob.wakeup() is .Idle
+            s.update(.Outro)
+            s.motion.advance(mut w,62_500_001)
+            assert s.motion.outro && s.motion.knob.value() == 1.0 && s.motion.knob.wakeup() is .Idle
+        }
     }
     for step in 0..3u64 {
         s.update(.Page(4))
@@ -144,6 +153,7 @@ test "a mode change settles a live slide and navigation disarms the demo" {
         assert !(s.motion.slide.wakeup() is .Idle)
         s.update(match step { 0 => .Reset, 1 => .Motion, _ => .Page(3) })
         s.motion.advance(mut w,200_000_000)
+        assert s.motion.knob.value() == 0.0 && s.motion.knob.wakeup() is .Idle
         assert s.motion.slide.wakeup() is .Idle && !s.motion.outro
         assert s.motion.active == (step == 0)
     }

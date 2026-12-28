@@ -13,7 +13,7 @@ priv fn folder_name(id: u64) -> str {
 }
 
 fn FileMove.status(file: FileMove) -> str {
-    if file.drag.destination() is .Some(id) { return "Move Notes to ${folder_name(id)}. Up or Down changes folder. Enter drops. Escape cancels." }
+    if file.drag.destination() is .Some(id) { return "Move Notes to ${folder_name(id)}. Up or Down changes folder. Enter or Space drops. Escape cancels." }
     if file.cancelled { return "Move cancelled. Notes is still in ${folder_name(file.folder)}." }
     if file.moved { return "Moved Notes to ${folder_name(file.folder)}." }
     ""
