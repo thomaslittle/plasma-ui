@@ -1,0 +1,167 @@
+namespace gallery
+
+/// Three menus share one state, since only one can be open.
+pub struct MenusDemo {
+    active: bool = false
+    state: plasma.MenuState = plasma.MenuState.new()
+    open: u64 = 0
+    row: u64 = 0
+    wrap: bool = true
+    sort: u64 = 0
+    note: str = "Nothing chosen yet"
+}
+
+@derive(Copy)
+pub enum MenusEvent { Toggle, Save, Send(u64,u64,plasma.MenuEvent), Row(u64) }
+
+const EDIT: u64 = 0
+const SAVE_AS: u64 = 1
+const NOTE: u64 = 2
+
+fn note_names() -> [str;3] { ["Meeting notes","Reading list","Draft"] }
+
+pub fn menu_entries(demo: MenusDemo, which: u64) -> Vec<plasma.MenuEntry> {
+    let out: Vec<plasma.MenuEntry> = []
+    if which == SAVE_AS {
+        for name in ["Save as copy","Save as template","Export as text"] {
+            out.push(plasma.MenuEntry { label: name.clone() })
+        }
+        return move out
+    }
+    if which == NOTE {
+        out.push(plasma.MenuEntry { label: "Open",hint: "Enter" })
+        out.push(plasma.MenuEntry { label: "Rename",hint: "F2" })
+        out.push(plasma.MenuEntry { label: "Move to",kind: .Submenu })
+        out.push(plasma.MenuEntry { label: "Archive",depth: 1 })
+        out.push(plasma.MenuEntry { label: "Shared",depth: 1 })
+        out.push(plasma.MenuEntry { kind: .Rule })
+        out.push(plasma.MenuEntry { label: "Delete",hint: "Del",danger: true })
+        return move out
+    }
+    out.push(plasma.MenuEntry { label: "Undo",hint: "Ctrl+Z" })
+    out.push(plasma.MenuEntry { label: "Redo",hint: "Ctrl+Y",disabled: true })
+    out.push(plasma.MenuEntry { kind: .Rule })
+    out.push(plasma.MenuEntry { label: "Wrap lines",kind: .Check(demo.wrap),stays: true })
+    out.push(plasma.MenuEntry { label: "Insert",kind: .Submenu })
+    out.push(plasma.MenuEntry { label: "Date",depth: 1 })
+    out.push(plasma.MenuEntry { label: "Table",kind: .Submenu,depth: 1 })
+    out.push(plasma.MenuEntry { label: "Two columns",depth: 2 })
+    out.push(plasma.MenuEntry { label: "Three columns",depth: 2 })
+    out.push(plasma.MenuEntry { label: "Link",hint: "Ctrl+K",depth: 1 })
+    out.push(plasma.MenuEntry { kind: .Rule })
+    out.push(plasma.MenuEntry { label: "SORT BY",kind: .Heading })
+    out.push(plasma.MenuEntry { label: "Name",kind: .Radio(demo.sort == 0) })
+    out.push(plasma.MenuEntry { label: "Date changed",kind: .Radio(demo.sort == 1) })
+    move out
+}
+
+pub fn menu_opener(which: u64, row: u64 = 0) -> ui.Id {
+    let sample = sample_id(1)
+    if which == EDIT { sample.child("bar").child("edit") }
+    else if which == SAVE_AS { plasma.menu_arrow_id(sample.child("bar").child("split").child("more")) }
+    else { sample.child("notes").child("note").index(row).child("open") }
+}
+
+pub fn gallery_menu(which: u64, row: u64, scale: f32) -> plasma.Menu {
+    let label = if which == EDIT { "Edit" } else if which == SAVE_AS { "More ways to save" } else { "Note actions" }
+    let spec = plasma.MenuSpec { align: if which == SAVE_AS { .End } else { .Start },scale }
+    plasma.Menu.new(ui.key("shell"),menu_opener(which,row),"menu",label,spec)
+}
+
+fn MenusDemo.handle(mut demo: MenusDemo, mut root: plasma.RootView, scale: f32, event: MenusEvent, mut cmds: ui.Cmds<Msg>) {
+    match event {
+        .Toggle => {
+            if demo.state.current() is .Some(_) { return }
+            demo = MenusDemo { active: !demo.active }
+        }
+        .Save => demo.note = "Saved"
+        .Row(i) => { demo.note = "Opened "; demo.note.push(note_names()[i%3]) }
+        .Send(which,row,action) => {
+            if !demo.active { return }
+            if action is .Show(_) { demo.open = which; demo.row = row }
+            let entries = menu_entries(demo,which)
+            let parent = [plasma.FocusTarget { id: menu_opener(which,row) }]
+            let menu = gallery_menu(which,row,scale)
+            let picked = menu.handle(mut demo.state,mut root,mut cmds,entries.view_of(),action,parent,false,
+                { ev => .Menus(.Send(which,row,ev)) })
+            if picked is .Some(i) {
+                if which == EDIT && i == 3 { demo.wrap = !demo.wrap }
+                if which == EDIT && i > 11 { demo.sort = i-12 }
+                demo.note = entries[i].label.clone()
+            }
+        }
+    }
+}
+
+fn menus_example(demo: MenusDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette, scale: f32) {
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.spacer("top",.Fill,.Fixed(p.metrics().gap))
+    v.col("sample",ui.Box { gap: p.metrics().gap }) { mut v =>
+        v.text("buttons","MENU BUTTONS",label)
+        v.describe_heading()
+        v.row("bar",ui.Box { gap: p.metrics().gap,align: .Center }) { mut v =>
+            gallery_menu(EDIT,0,scale).trigger(mut v,demo.state,root,"edit","Edit",plasma.ButtonSpec {},p,
+                { ev => .Menus(.Send(EDIT,0,ev)) })
+            v.row("split",ui.Box { w: .Hug,gap: p.tokens.space.seam }) { mut v =>
+                plasma.button(mut v,"save","Save",.Primary,p,.Menus(.Save))
+                gallery_menu(SAVE_AS,0,scale).arrow(mut v,demo.state,root,"more","More ways to save",
+                    plasma.ButtonSpec { kind: .Primary },p,{ ev => .Menus(.Send(SAVE_AS,0,ev)) })
+            }
+            v.space()
+            v.text("chosen",demo.note,hint)
+            v.describe_live_polite()
+        }
+        plasma.rule(mut v,"line",p)
+        v.text("lists","CONTEXT MENU",label)
+        v.describe_heading()
+        v.text("how","Right click a note, or press Shift+F10 on it.",hint)
+        v.col("notes",ui.Box { gap: p.tokens.space.mini }) { mut v =>
+            let names = note_names()
+            let row = v.style(ui.Style { bg: .Some(plasma.ink(p.surface)),hover_bg: .Some(plasma.ink(p.hover)),
+                color: .Some(ui.Color.clear()),radius: p.tokens.corners.control })
+            let name = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+            for i in 0..3u64 {
+                v.stack_at("note",i,ui.Box { h: .Fixed(p.metrics().control) }) { mut v =>
+                    v.button_box("open",names[i],.Fill,.Fill,row,.Menus(.Row(i)))
+                    gallery_menu(NOTE,i,scale).context(mut v,root,{ ev => .Menus(.Send(NOTE,i,ev)) })
+                    v.row("face",ui.Box { h: .Fill,align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+                        v.decorative()
+                        v.text("name",names[i],name)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn menus_layer(demo: MenusDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette, scale: f32) {
+    let entries = menu_entries(demo,demo.open)
+    let (which,row) = (demo.open,demo.row)
+    let _ = gallery_menu(which,row,scale).render(mut v,demo.state,root,entries.view_of(),p,plasma.Labels {},
+        { ev => .Menus(.Send(which,row,ev)) })
+}
+
+fn State.shows_menus(s: State) -> bool { s.page == 1 && s.menus.active }
+
+fn filter_menus(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let (which,row) = (s.menus.open,s.menus.row)
+    match gallery_menu(which,row,s.ui_scale).host(mut s.menus.state,s.root,scene,ev) {
+        .Pass => false
+        .Consume => true
+        .Request(r) => {
+            ui.dispatch_with(mut scene,mut s,.Menus(.Send(which,row,.Dismiss(r))),draw,on)
+            true
+        }
+    }
+}
+
+/// Follow the opener on the committed scene, and close when focus has left.
+pub fn settle_menus(mut s: State, mut scene: ui.Scene<Msg>) {
+    if !s.shows_menus() { return }
+    let (which,row) = (s.menus.open,s.menus.row)
+    let entries = menu_entries(s.menus,which)
+    if gallery_menu(which,row,s.ui_scale).settle(mut s.menus.state,s.root,mut scene,entries.view_of()) is .Some(ev) {
+        ui.dispatch_with(mut scene,mut s,.Menus(.Send(which,row,ev)),draw,on)
+    }
+}

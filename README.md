@@ -112,6 +112,7 @@ The [progress tracker](docs/PROGRESS.md) records every verified checkpoint. The 
 - **Popup** connects [anchored panels](docs/api.md#popup) to the window stack. Open **Focus trap → Placement → Anchor**. Press Tab and Escape or click outside. Focus returns to Anchor.
 - **Alert Dialog** adds [cancel-first confirmation](docs/api.md#alert-dialog) with a cancellable pending state. Open **Confirmation → Clear history** to try a simulated failure and Retry. See the [gallery captures](docs/screenshots/README.md#alert-dialog).
 - **Dialog** keeps [Close and the title](docs/api.md#dialog) visible while long content scrolls. Open **Focus trap → Open shortcuts → Workspace**. Press Shift+Tab to reach the last action and Escape to return. See the [private gallery captures](docs/screenshots/README.md#dialog).
+- **Menus** open from a button, a split button or [a right click](docs/api.md#menu). Open **Button → Menus**. Try the arrow keys, a submenu, typed letters and Escape.
 - **Popover** opens [named controls](docs/api.md#popover) from **Focus trap → Popover → View options**. Change the visible file columns. Try Tab in both modes, press Escape to return, or lock the trigger.
 - **Placement** keeps an anchored card inside the [available area](docs/api.md#placement-and-collision). Open **Focus trap → Placement → Anchor** and press Down, then Right. Try the same corners in RTL.
 - **Overlay and dialog stack** keeps nested focus and dismissal in [one window root](docs/api.md#overlay-and-dialog-stack). Try **Focus trap → Show tip → See groups → Navigation → Pin group**.

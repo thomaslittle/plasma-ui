@@ -1,0 +1,323 @@
+namespace gallery.tests
+
+priv const EDIT: u64 = 0
+priv const SAVE_AS: u64 = 1
+priv const NOTE: u64 = 2
+
+priv fn menus(theme: u64 = 0, compact: bool = true) -> gallery.State {
+    let s = gallery.State { page: 1,theme,compact }
+    s.menus.active = true
+    move s
+}
+
+priv fn menu_step(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sh = ui.FakeShell {}
+    // The first step places the trigger. Settling asks for a second one.
+    for _pass in 0..4u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        gallery.settle_menus(mut s,mut w)
+    }
+}
+
+priv fn menu_input(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, ev: ui.Input) {
+    w.input_with(mut s,ev,gallery.draw,gallery.on)
+    gallery.settle_menus(mut s,mut w)
+    menu_step(mut w,mut s)
+}
+
+priv fn menu_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn, shift: bool = false) {
+    menu_input(mut w,mut s,.Key { key,mods: ui.Mods { shift } })
+}
+
+priv fn open_menu(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, which: u64, key: ui.KeyIn = .Down) {
+    menu_step(mut w,mut s)
+    menu_input(mut w,mut s,.Focus(gallery.menu_opener(which)))
+    menu_key(mut w,mut s,key)
+}
+
+// The label of the focused entry, or nothing when no menu has focus.
+priv fn focused_entry(w: ui.Scene<gallery.Msg>, s: gallery.State) -> str {
+    let .Some(i) = s.menus.state.current() else { return "" }
+    let entries = gallery.menu_entries(s.menus,s.menus.open)
+    let menu = gallery.gallery_menu(s.menus.open,s.menus.row,1.0)
+    if w.focused() == menu.item_id(entries.view_of(),i) { entries[i].label.clone() } else { "focus is elsewhere" }
+}
+
+priv fn entry_at(w: ui.Scene<gallery.Msg>, s: gallery.State, label: str) -> ui.Rect {
+    let entries = gallery.menu_entries(s.menus,s.menus.open)
+    let menu = gallery.gallery_menu(s.menus.open,s.menus.row,1.0)
+    for i in 0..entries.len() {
+        if entries[i].label == label { return w.rect_of(menu.item_id(entries.view_of(),i)) ?? ui.Rect.zero() }
+    }
+    ui.Rect.zero()
+}
+
+priv fn press_at(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, x: f32, y: f32) {
+    menu_input(mut w,mut s,.Move { x,y })
+    w.input_with(mut s,.Down { x,y },gallery.draw,gallery.on)
+    menu_input(mut w,mut s,.Up { x,y })
+}
+
+// Deliver a right press the way a window does.
+priv fn right_press(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, x: f32, y: f32, serial: u64) {
+    let meta = ui.engine.InputMeta { button: ui.Button.Right }
+    let (drive,first) = ui.engine.InputDriver.begin_input_with_meta(mut w,.Down { x,y },serial,meta)
+    let pump = first
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => { gallery.draw(s,mut w.draft); pump = drive.after_draw(mut w) }
+            .On { msg } => {
+                let sink = ui.dispatch_prepare(mut w)
+                ui.dispatch_commit(mut w,gallery.on(mut s,move msg,move sink))
+                pump = .Draw
+            }
+        }
+    }
+    menu_step(mut w,mut s)
+}
+
+test "arrow keys wrap within one level and skip disabled entries, headings and rules" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_menu(mut w,mut s,EDIT)
+    assert focused_entry(w,s) == "Undo" && w.focus_visible()
+    let steps: Vec<(ui.KeyIn,str)> = [(.Down,"Wrap lines"),(.Down,"Insert"),(.Down,"Name"),(.Down,"Date changed"),
+        (.Down,"Undo"),(.Up,"Date changed"),(.Home,"Undo"),(.End,"Date changed")]
+    for step in steps {
+        menu_key(mut w,mut s,step.0)
+        assert focused_entry(w,s) == step.1
+    }
+    menu_key(mut w,mut s,.Escape)
+    assert s.menus.state.current() is .None && w.focused() == gallery.menu_opener(EDIT)
+    menu_key(mut w,mut s,.Up)
+    assert focused_entry(w,s) == "Date changed"
+    menu_key(mut w,mut s,.Tab)
+    assert s.menus.state.current() is .None && w.focused() == gallery.menu_opener(EDIT)
+}
+
+test "choosing closes the menu, and an entry that stays keeps it open" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_menu(mut w,mut s,EDIT)
+    menu_key(mut w,mut s,.Down)
+    menu_key(mut w,mut s,.Space)
+    assert !s.menus.wrap && focused_entry(w,s) == "Wrap lines"
+    menu_key(mut w,mut s,.End)
+    menu_key(mut w,mut s,.Enter)
+    assert s.menus.sort == 1 && s.menus.note == "Date changed"
+    assert s.menus.state.current() is .None && w.focused() == gallery.menu_opener(EDIT)
+}
+
+test "submenus open beside their entry and Escape closes one level at a time" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    let menu = gallery.gallery_menu(EDIT,0,1.0)
+    open_menu(mut w,mut s,EDIT)
+    menu_key(mut w,mut s,.Right)
+    assert focused_entry(w,s) == "Undo"
+    menu_key(mut w,mut s,.Down)
+    menu_key(mut w,mut s,.Down)
+    menu_key(mut w,mut s,.Right)
+    assert focused_entry(w,s) == "Date"
+    let first = w.rect_of(menu.panel()) ?? ui.Rect.zero()
+    let second = w.rect_of(menu.panel(1)) ?? ui.Rect.zero()
+    assert first.w > 0.0 && second.x >= first.right()-6.0 && second.w > 0.0
+    assert std.f32.abs(entry_at(w,s,"Date").y-entry_at(w,s,"Insert").y) < 1.0
+    menu_key(mut w,mut s,.Down)
+    menu_key(mut w,mut s,.Enter)
+    assert focused_entry(w,s) == "Two columns" && w.rect_of(menu.panel(2)) is .Some(_)
+    menu_key(mut w,mut s,.Escape)
+    assert focused_entry(w,s) == "Table" && w.rect_of(menu.panel(2)) is .None
+    menu_key(mut w,mut s,.Left)
+    assert focused_entry(w,s) == "Insert" && w.rect_of(menu.panel(1)) is .None
+    menu_key(mut w,mut s,.Right)
+    menu_key(mut w,mut s,.End)
+    menu_key(mut w,mut s,.Enter)
+    assert s.menus.note == "Link" && w.rect_of(menu.panel()) is .None
+}
+
+test "typed letters find an entry and a repeated letter steps on" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_menu(mut w,mut s,NOTE,.Escape)
+    menu_input(mut w,mut s,.Focus(gallery.menu_opener(SAVE_AS)))
+    menu_key(mut w,mut s,.Down)
+    assert focused_entry(w,s) == "Save as copy"
+    menu_input(mut w,mut s,.Commit { text: "s" })
+    assert focused_entry(w,s) == "Save as template"
+    menu_input(mut w,mut s,.Commit { text: "s" })
+    assert focused_entry(w,s) == "Save as copy"
+    menu_key(mut w,mut s,.Home)
+    menu_input(mut w,mut s,.Commit { text: "E" })
+    menu_input(mut w,mut s,.Commit { text: "x" })
+    assert focused_entry(w,s) == "Export as text"
+    menu_key(mut w,mut s,.Home)
+    menu_input(mut w,mut s,.Commit { text: "q" })
+    assert focused_entry(w,s) == "Save as copy" && s.menus.note == "Nothing chosen yet"
+}
+
+test "the pointer opens a submenu and chooses, and an outside press closes everything" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    let menu = gallery.gallery_menu(EDIT,0,1.0)
+    open_menu(mut w,mut s,EDIT)
+    let insert = entry_at(w,s,"Insert")
+    menu_input(mut w,mut s,.Move { x: insert.x+20.0,y: insert.y+insert.h*0.5 })
+    assert w.rect_of(menu.panel(1)) is .Some(_) && focused_entry(w,s) == "Insert"
+    let link = entry_at(w,s,"Link")
+    press_at(mut w,mut s,link.x+20.0,link.y+link.h*0.5)
+    assert s.menus.note == "Link" && s.menus.state.current() is .None
+    open_menu(mut w,mut s,EDIT)
+    let redo = entry_at(w,s,"Redo")
+    press_at(mut w,mut s,redo.x+20.0,redo.y+redo.h*0.5)
+    assert s.menus.note == "Link" && s.menus.state.current() is .Some(_)
+    let down = ui.engine.HostEvent { kind: ui.engine.EV_DOWN,mods: 0,a: 890*16,b: 630*16,t_ns: 0 }
+    let _ = gallery.filter_layer(mut s,mut w,down)
+    let _ = gallery.filter_layer(mut s,mut w,ui.engine.HostEvent { kind: ui.engine.EV_UP,..down })
+    menu_step(mut w,mut s)
+    assert s.menus.state.current() is .None && w.rect_of(menu.panel()) is .None
+}
+
+test "a right press opens a menu at the pointer and Shift+F10 opens it below the row" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    menu_step(mut w,mut s)
+    for row in 0..3u64 {
+        let r = w.rect_of(gallery.menu_opener(NOTE,row)) ?? ui.Rect.zero()
+        assert r.w > 0.0
+        right_press(mut w,mut s,r.x+40.0,r.y+6.0,row+1)
+        let panel = w.rect_of(gallery.gallery_menu(NOTE,row,1.0).panel()) ?? ui.Rect.zero()
+        assert s.menus.row == row && std.f32.abs(panel.x-r.x-40.0) < 1.5 && focused_entry(w,s) == "Open"
+        menu_key(mut w,mut s,.Escape)
+        assert w.focused() == gallery.menu_opener(NOTE,row) && s.menus.state.current() is .None
+        menu_input(mut w,mut s,.Key { key: .F { n: 10 },mods: ui.Mods { shift: true } })
+        let below = w.rect_of(gallery.gallery_menu(NOTE,row,1.0).panel()) ?? ui.Rect.zero()
+        assert below.w > 0.0 && std.f32.abs(below.x-r.x) < 1.5 && below.y >= r.bottom()-1.5
+        menu_key(mut w,mut s,.Escape)
+    }
+}
+
+test "every entry has a spoken name, its place, its shortcut and its state" {
+    let s = menus()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    let menu = gallery.gallery_menu(EDIT,0,1.0)
+    menu_step(mut w,mut s)
+    assert std.text.contains(w.a11y.speak(gallery.menu_opener(SAVE_AS)),"More ways to save")
+    open_menu(mut w,mut s,EDIT)
+    let entries = gallery.menu_entries(s.menus,EDIT)
+    let spoken: Vec<str> = []
+    for i in 0..entries.len() { spoken.push(w.a11y.speak(menu.item_id(entries.view_of(),i))) }
+    assert spoken[0] == "Undo, button, Ctrl+Z, 1 of 6"
+    assert spoken[1] == "Redo, button, Ctrl+Y, 2 of 6, dimmed"
+    assert spoken[3] == "Wrap lines, switch, 3 of 6, checked"
+    assert spoken[4] == "Insert, button, submenu, 4 of 6"
+    assert std.text.contains(w.a11y.speak(menu.panel()),"Edit")
+    assert w.a11y.node(menu.item_id(entries.view_of(),5)) is .None
+    menu_key(mut w,mut s,.Escape)
+    assert w.a11y.node(menu.item_id(entries.view_of(),0)) is .None
+}
+
+test "menus stay inside a narrow window in every theme and density" {
+    for theme in 0..3u64 {
+        for compact in [true,false] {
+            for size in [(480.0f32,420.0f32),(700.0,300.0)] {
+                let s = menus(theme,compact)
+                let w = ui.Scene.new<gallery.Msg>(size.0,size.1)
+                let menu = gallery.gallery_menu(EDIT,0,1.0)
+                open_menu(mut w,mut s,EDIT)
+                menu_key(mut w,mut s,.Down)
+                menu_key(mut w,mut s,.Down)
+                menu_key(mut w,mut s,.Right)
+                for level in 0..2u64 {
+                    let r = w.rect_of(menu.panel(level)) ?? ui.Rect.zero()
+                    assert r.w > 0.0 && r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.0 && r.bottom() <= size.1
+                }
+                let r = entry_at(w,s,"Date")
+                assert r.h >= 24.0 && focused_entry(w,s) == "Date" && !w.wants_frame()
+            }
+        }
+    }
+}
+
+priv fn mirrored_menu() -> plasma.Menu {
+    plasma.Menu.new(ui.key("shell").child("page"),ui.key("shell").child("page").child("bar").child("open"),"menu","Actions")
+}
+
+priv fn mirrored_entries() -> Vec<plasma.MenuEntry> {
+    [plasma.MenuEntry { label: "Move",kind: .Submenu },plasma.MenuEntry { label: "Archive",depth: 1 },
+        plasma.MenuEntry { label: "Delete" }]
+}
+
+priv fn mirrored_view(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let entries = mirrored_entries()
+    let m = mirrored_menu()
+    s.root.render(mut v,"shell",s.preferences(),s.system) { mut v,move p,move plane =>
+        if plane is .Content {
+            let style = plasma.direction_style(mut v,.RightToLeft,ui.Style {})
+            v.stack("page",ui.Box { h: .Fill,style }) { mut v =>
+                v.row("bar",ui.Box { pad: ui.Insets.all(40.0) }) { mut v =>
+                    m.trigger(mut v,s.menus.state,s.root,"open","Open",plasma.ButtonSpec {},p,{ ev => .Menus(.Send(0,0,ev)) })
+                }
+                let _ = m.render(mut v,s.menus.state,s.root,entries.view_of(),p,plasma.Labels {},{ ev => .Menus(.Send(0,0,ev)) })
+            }
+        }
+    }
+}
+
+priv fn mirrored_on(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Menus(.Send(_,_,ev)) {
+        let entries = mirrored_entries()
+        let picked = mirrored_menu().handle(mut s.menus.state,mut s.root,mut cmds,entries.view_of(),ev,
+            [plasma.FocusTarget { id: ui.key("shell").child("page").child("bar").child("open") }],true,{ ev => .Menus(.Send(0,0,ev)) })
+        if picked is .Some(i) { s.clicks = i }
+    }
+    move cmds
+}
+
+priv fn mirrored_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn) {
+    w.input_with(mut s,.Key { key },mirrored_view,mirrored_on)
+    let entries = mirrored_entries()
+    let sh = ui.FakeShell {}
+    for _pass in 0..4u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},mirrored_view)
+        if mirrored_menu().settle(mut s.menus.state,s.root,mut w,entries.view_of()) is .Some(ev) {
+            ui.dispatch_with(mut w,mut s,.Menus(.Send(0,0,ev)),mirrored_view,mirrored_on)
+        }
+    }
+}
+
+test "a right-to-left layout mirrors the panels and swaps Left and Right" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(600.0,400.0)
+    let m = mirrored_menu()
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},mirrored_view)
+    let opener = ui.key("shell").child("page").child("bar").child("open")
+    w.input_with(mut s,.Focus(opener),mirrored_view,mirrored_on)
+    mirrored_key(mut w,mut s,.Down)
+    let at = w.rect_of(opener) ?? ui.Rect.zero()
+    let first = w.rect_of(m.panel()) ?? ui.Rect.zero()
+    assert first.w > 0.0 && std.f32.abs(first.right()-at.right()) < 1.5 && s.menus.state.current() == .Some(0)
+    mirrored_key(mut w,mut s,.Right)
+    assert s.menus.state.current() == .Some(0)
+    mirrored_key(mut w,mut s,.Left)
+    let second = w.rect_of(m.panel(1)) ?? ui.Rect.zero()
+    assert s.menus.state.current() == .Some(1) && second.w > 0.0 && second.right() <= first.x+6.0
+    mirrored_key(mut w,mut s,.Right)
+    assert s.menus.state.current() == .Some(0) && w.rect_of(m.panel(1)) is .None
+}
+
+test "events from a closed menu do nothing" {
+    let entries = mirrored_entries()
+    let root = plasma.RootView.new(ui.key("shell"))
+    let s = plasma.MenuState.new()
+    let cmds = ui.Cmds.new<plasma.MenuEvent>()
+    let m = mirrored_menu()
+    let stale: Vec<plasma.MenuEvent> = [.Activate(2),.Hover(0),.Aim(0),.Settled(0),.Key { from: 0,key: .Down },.Type { from: 0,ch: 100u32,at: 5 }]
+    for ev in stale {
+        assert m.handle(mut s,mut root,mut cmds,entries.view_of(),ev,[],false,{ ev => ev }) is .None
+        assert s.current() is .None && cmds.is_empty() && !m.is_open(s,root)
+    }
+    assert m.item_id(entries.view_of(),9) == ui.Id.none()
+}

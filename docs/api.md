@@ -245,6 +245,42 @@ let drawn = pop.render(mut v,root,"columns",offer,p,words,
 
 The Linux bridge exposes the title as the dialog name and the optional explanatory label through a DescribedBy relation. See [behavior and evidence](popover.md).
 
+## Menu
+
+Open **Button → Menus**. [Menu](../plasma/menu.blood) covers a dropdown, the arrow half of a split button and a context menu with one list of entries. The [gallery](../examples/gallery/menus.blood) shares one `MenuState` between all three, since a window has one menu open at a time.
+
+```blood
+let entries: Vec<plasma.MenuEntry> = [
+    plasma.MenuEntry { label: "Undo",hint: "Ctrl+Z" },
+    plasma.MenuEntry { label: "Wrap lines",kind: .Check(wrap),stays: true },
+    plasma.MenuEntry { label: "Move to",kind: .Submenu },
+    plasma.MenuEntry { label: "Archive",depth: 1 },
+    plasma.MenuEntry { kind: .Rule },
+    plasma.MenuEntry { label: "Delete",danger: true },
+]
+let menu = plasma.Menu.new(host,trigger,"edit-menu","Edit")
+menu.trigger(mut v,s.menu,root,"edit","Edit",plasma.ButtonSpec {},p,{ ev => .Menu(ev) })
+```
+
+- Entries are one flat list in reading order. The entries of a submenu follow it with a `depth` one higher. Four levels are drawn. Kinds are `.Action`, `.Check(on)`, `.Radio(on)`, `.Submenu`, `.Heading` and `.Rule`. A `hint` shows a shortcut. It does not bind one. Set `stays` to keep the menu open after a choice.
+- `menu.trigger` declares a button that opens the menu on a press, on Down at the first entry and on Up at the last. `menu.arrow` declares the narrow second half of a split button. Its button is `plasma.menu_arrow_id(id)`, so pass that ID as the trigger. Follow a list row with `menu.context(mut v,root,send)` to open at a right press, or below the row with Shift+F10.
+- Handle every event with `menu.handle(mut s.menu,mut root,mut cmds,entries,ev,order,rtl,send)`. It returns the index of a chosen entry. `order` is the focus order that remains when the menu closes, with the trigger first.
+- Render last in the window's root stack with `menu.render(mut v,s.menu,root,entries,p,words,send)`. The panel flips and shrinks to stay inside the window. A long menu scrolls.
+- Pass `menu.host(mut s.menu,root,scene,event)` each event before ordinary dispatch and stop on Consume or Request. After input and after each scene step call `menu.settle(mut s.menu,root,mut scene,entries)` and send its result back to `handle`. It places panels beside their opener and moves focus into them.
+- Call `menu.unmount` before removing the opener or leaving its page.
+
+| Key | Result |
+|---|---|
+| Down, Up | Next or previous entry in this level. Wraps, and skips disabled entries, headings and rules. |
+| Home, End | First or last entry of this level. |
+| Right, Left | Open or close a submenu. Swapped in a right-to-left layout. |
+| Enter, Space | Choose the entry or open its submenu. |
+| Letters | Move to the next entry that begins with them. A repeated letter steps through its entries. |
+| Escape | Close one level, then the menu. Focus returns to the opener. |
+| Tab | Close the menu and return to the opener. |
+
+Moving the pointer toward an open submenu keeps it open while crossing other entries. Each entry announces its name, shortcut or submenu, position and state. Blood 0.0.24 has no menu role and no Menu key, so entries are exposed as buttons, switches and radios in a named group and the keyboard opens a context menu with Shift+F10 only. Menus cannot open inside a dialog yet.
+
 ## Dialog
 
 Search for **Dialog** in the gallery and open **Focus trap → Open shortcuts**. Try **Navigation** for a short dialog. In **Workspace**, Shift+Tab from Close reaches the last action. Page Down or the wheel scrolls the list under the fixed header. Workspace ignores an outside click. Escape or Close returns to the group list.

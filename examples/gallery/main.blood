@@ -22,6 +22,10 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == FOCUS { s.focus.handle(mut s.root,event,mut cmds) }
         return move cmds
     }
+    if msg is .Menus(event) {
+        if s.page == 1 { s.menus.handle(mut s.root,s.ui_scale,event,mut cmds) }
+        return move cmds
+    }
     if s.page == 8 { alert_event(mut s,msg,mut cmds) }
     if s.root.depth() > 0 { return move cmds }
     if msg is .Tabs(event) {
@@ -152,6 +156,7 @@ pub fn main() -> u8 {
         loop {
             if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
                 let kind = scene.step_host_with(state,mut window,draw)
+                settle_menus(mut state,mut scene)
                 let next = scene.wants_frame()
                 let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
                 if schedule.take_present(frame) {
@@ -165,7 +170,7 @@ pub fn main() -> u8 {
             }
             let after = std.perf.now_ns()
             let wait = poll_delay(state,appearance,timer,schedule,after)
-            if state.page == 8 || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
+            if state.page == 8 || state.shows_menus() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
                 let count = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
                 for i in 0..count {
                     if filter_layer(mut state,mut scene,events[i]) { continue }

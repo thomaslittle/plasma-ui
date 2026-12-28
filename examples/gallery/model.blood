@@ -10,6 +10,7 @@ pub enum Msg {
     TableCell(u64), JobSort(u64),
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
     Tabs(plasma.NavEvent), TabsActivation,
+    Menus(MenusEvent),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
     Languages, Language(u64), NextLanguage, Mirror,
@@ -60,6 +61,7 @@ pub struct State {
     query: str = ""
     value: str = "linux-gaming"
     clicks: u64 = 0
+    menus: MenusDemo = MenusDemo {}
     checked: bool = true
     ignored: bool = false
     profile: u64 = 0
@@ -143,6 +145,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .Tabs(_) => ()
         .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
         .TableCell(_) | .ShortcutQuery(_,_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .Menus(_) => () // Opening and closing change focus. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
@@ -153,6 +156,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             s.focus.placement = PlacementDemo {}
             s.focus.gesture.cancel()
             forget_tip(mut s.root)
+            s.menus = MenusDemo {}
             if i != OVERLAY { stop(mut s); s.configuring = false }
             s.choosing = false
             if i != 4 { s.motion = MotionDemo {} }
@@ -255,7 +259,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
                 s.hints = true
                 s.footer = true
             }
-            1 => s.clicks = 0
+            1 => if s.menus.active { s.menus = MenusDemo { active: true } } else { s.clicks = 0 }
             2 => { s.checked = true; s.ignored = false }
             3 => { s.profile = 0; s.sections = TabsDemo {} }
             4 => if s.motion.active { s.motion = MotionDemo { active: true } } else { s.enabled = true; s.locked = false }
@@ -311,6 +315,7 @@ pub fn title(page: u64) -> str {
 pub fn State.matches(s: State, i: u64) -> bool {
     if s.query.len == 0 { return true }
     let q = std.text.ascii_lower_str(s.query.trim())
+    (i == 1 && std.text.contains("menu dropdown context submenu split",q)) ||
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||

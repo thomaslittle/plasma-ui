@@ -170,6 +170,7 @@ fn filter_options(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEven
 
 /// Run after input. A real Tab departure must retain its new destination.
 pub fn settle_focus(mut s: State, mut scene: ui.Scene<Msg>) {
+    settle_menus(mut s,mut scene)
     if !s.focus.view.active || s.root.overlay_count() == 0 { return }
     if options(s.focus.view).departure(s.root,scene) is .Some(r) {
         ui.dispatch_with(mut scene,mut s,.Trap(.View(.Columns(.Dismiss(r),.None))),draw,on)

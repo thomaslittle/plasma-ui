@@ -1,0 +1,643 @@
+namespace plasma
+
+/// Levels below the first panel are submenus. Deeper entries are ignored.
+pub const MENU_LEVELS: u64 = 4
+priv const NO_ENTRY: u64 = 0xffffffffffffffff
+priv const TYPE_WINDOW_NS: u64 = 700_000_000
+priv const AIM_MS: i64 = 280
+
+@derive(Copy, Eq)
+pub enum MenuKind { Action, Check(bool), Radio(bool), Submenu, Heading, Rule }
+
+/// Entries are one flat list in reading order. The entries of a submenu
+/// follow it, one level deeper. The hint is the shortcut to show, not a binding.
+pub struct MenuEntry {
+    label: str = ""
+    hint: str = ""
+    kind: MenuKind = .Action
+    depth: u64 = 0
+    disabled: bool = false
+    danger: bool = false
+    stays: bool = false
+}
+
+@derive(Copy)
+pub struct MenuSpec {
+    edge: Edge = .Below
+    align: InlineAlign = .Start
+    min_width: f32 = 168.0
+    max_width: f32 = 320.0
+    scale: f32 = 1.0
+}
+
+/// Recreate from the same IDs and key while open. The label names the panel.
+pub struct Menu {
+    priv popup: Popup
+    priv host: ui.Id
+    priv key: str
+    priv label: str
+    priv spec: MenuSpec
+}
+
+pub fn Menu.new(host: ui.Id, trigger: ui.Id, move key: str, move label: str, spec: MenuSpec = MenuSpec {}) -> Menu {
+    Menu { popup: Popup.new(host,trigger,key),host,key: move key,label: move label,spec }
+}
+
+/// An opening request made by a trigger or a context region while rendering.
+@derive(Copy)
+pub struct MenuOpen {
+    priv request: PopupOpen
+    // Where a context menu opens, in window coordinates. Negative x means
+    // the trigger, where y 1 asks for the last entry.
+    priv x: f32 = -1.0
+    priv y: f32 = 0.0
+}
+
+@derive(Copy)
+pub enum MenuEvent {
+    Show(MenuOpen), Placed, Dismiss(DismissRequest), Hover(u64), Aim(u64), Settled(u64),
+    Key { from: u64, key: ui.KeyIn }, Type { from: u64, ch: u32, at: u64 }, Activate(u64)
+}
+
+/// One per window. Only one menu is open at a time.
+pub struct MenuState {
+    priv layer: Option<DismissableLayer> = .None
+    priv cursor: u64 = NO_ENTRY
+    priv path: [u64;4] = [NO_ENTRY,NO_ENTRY,NO_ENTRY,NO_ENTRY]
+    priv levels: u64 = 1
+    priv anchors: [ui.Rect;4] = [ui.Rect.zero(),ui.Rect.zero(),ui.Rect.zero(),ui.Rect.zero()]
+    priv fixed: bool = false
+    priv due: bool = false
+    priv typed: str = ""
+    priv typed_at: u64 = 0
+    priv waiting: u64 = NO_ENTRY
+    priv serial: u64 = 0
+    priv x: f32 = 0.0
+    priv y: f32 = 0.0
+    priv aiming: bool = false
+    priv gesture: DismissGesture = DismissGesture.new()
+}
+
+pub fn MenuState.new() -> MenuState { MenuState {} }
+
+/// The entry with keyboard focus, if a menu is open.
+pub fn MenuState.current(s: MenuState) -> Option<u64> {
+    if s.layer is .Some(_) && s.cursor != NO_ENTRY { .Some(s.cursor) } else { .None }
+}
+
+fn MenuState.forget(mut s: MenuState) {
+    s.layer = .None
+    s.cursor = NO_ENTRY
+    s.levels = 1
+    s.fixed = false
+    s.due = false
+    s.typed = ""
+    s.waiting = NO_ENTRY
+    s.serial += 1
+    s.aiming = false
+    s.gesture.cancel()
+}
+
+priv fn actionable(e: MenuEntry) -> bool {
+    !e.disabled && !(e.kind is .Heading | .Rule)
+}
+
+priv fn parent_entry(entries: [MenuEntry], i: u64) -> u64 {
+    let at = i
+    while at > 0 {
+        at -= 1
+        if entries[at].depth < entries[i].depth { return at }
+    }
+    NO_ENTRY
+}
+
+// First index and the index after the last one, including nested entries.
+priv fn level_range(entries: [MenuEntry], opener: u64) -> (u64,u64) {
+    if opener == NO_ENTRY { return (0,entries.len()) }
+    if opener >= entries.len() { return (0,0) }
+    let end = opener+1
+    while end < entries.len() && entries[end].depth > entries[opener].depth { end += 1 }
+    (opener+1,end)
+}
+
+priv fn has_children(entries: [MenuEntry], i: u64) -> bool {
+    entries[i].kind is .Submenu && entries[i].depth+1 < MENU_LEVELS &&
+        i+1 < entries.len() && entries[i+1].depth == entries[i].depth+1
+}
+
+// Walk one level only. Wrap at both ends and skip what cannot be chosen.
+priv fn walk(entries: [MenuEntry], opener: u64, from: u64, forward: bool) -> u64 {
+    let (start,end) = level_range(entries,opener)
+    if end <= start { return NO_ENTRY }
+    let depth = if opener == NO_ENTRY { 0u64 } else { entries[opener].depth+1 }
+    let i = if from >= start && from < end { from } else if forward { end-1 } else { start }
+    for _step in start..end {
+        i = if forward { if i+1 >= end { start } else { i+1 } } else if i == start { end-1 } else { i-1 }
+        if entries[i].depth == depth && actionable(entries[i]) { return i }
+    }
+    NO_ENTRY
+}
+
+priv fn MenuState.opener(s: MenuState, level: u64) -> u64 {
+    if level == 0 { NO_ENTRY } else { s.path[level-1] }
+}
+
+// An entry can only be used while every submenu above it is open.
+priv fn MenuState.shows(s: MenuState, entries: [MenuEntry], i: u64) -> bool {
+    if i >= entries.len() || entries[i].depth >= s.levels { return false }
+    entries[i].depth == 0 || s.path[entries[i].depth-1] == parent_entry(entries,i)
+}
+
+priv fn Menu.level_key(m: Menu, level: u64) -> str {
+    if level == 0 { m.key.clone() } else { "${m.key}-${level}" }
+}
+
+pub fn Menu.panel(m: Menu, level: u64 = 0) -> ui.Id { m.host.child(m.level_key(level)).child("panel") }
+
+pub fn Menu.item_id(m: Menu, entries: [MenuEntry], i: u64) -> ui.Id {
+    if i >= entries.len() { return ui.Id.none() }
+    m.panel(entries[i].depth).child("list").child("entry").index(i).child("target")
+}
+
+pub fn Menu.is_open(m: Menu, s: MenuState, root: RootView) -> bool { m.live(s,root) is .Some(_) }
+
+priv fn Menu.live(m: Menu, s: MenuState, root: RootView) -> Option<DismissableLayer> {
+    let .Some(layer) = m.popup.layer(root) else { return .None }
+    if s.layer is .Some(own) && own == layer { .Some(layer) } else { .None }
+}
+
+priv fn Menu.move_to<Msg>(m: Menu, mut s: MenuState, mut cmds: ui.Cmds<Msg>, entries: [MenuEntry], i: u64) {
+    if i >= entries.len() { return }
+    s.cursor = i
+    s.waiting = NO_ENTRY
+    s.due = true
+    cmds.focus(m.item_id(entries,i))
+}
+
+priv fn MenuState.expand(mut s: MenuState, entries: [MenuEntry], i: u64) {
+    let level = entries[i].depth
+    if s.levels > level+1 && s.path[level] == i { return }
+    s.path[level] = i
+    s.levels = level+2
+    s.anchors[level+1] = ui.Rect.zero()
+}
+
+priv fn Menu.finish<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: DismissRequest, parent: [FocusTarget]) {
+    if m.popup.dismiss(mut root,mut cmds,request,parent) { s.forget() }
+}
+
+priv fn Menu.show<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    entries: [MenuEntry], open: MenuOpen, parent: [FocusTarget]) {
+    // A second right click moves the menu. Any other stale request is refused.
+    let request = open.request
+    if s.layer is .Some(old) {
+        if open.x < 0.0 || !root.forget_overlay(old) { return }
+        s.forget()
+        if request.generation == 0 { request.generation = root.generation }
+    }
+    let first = walk(entries,NO_ENTRY,NO_ENTRY,open.x >= 0.0 || open.y == 0.0)
+    if first == NO_ENTRY || !m.popup.permits(root,request) { return }
+    let id = m.item_id(entries,first)
+    let entry = FocusEntry { key: m.panel(),opener: m.popup.trigger,initial: id }
+    let shown = root.show_overlay(mut cmds,request.owner,entry,parent,[FocusTarget { id }],
+        OverlayPolicy { focus_outside: true })
+    if shown is .Some(layer) {
+        s.forget()
+        s.layer = .Some(layer)
+        s.cursor = first
+        s.due = true
+        s.fixed = open.x >= 0.0
+        s.anchors[0] = if s.fixed { ui.Rect.new(open.x,open.y,1.0,1.0) } else { ui.Rect.zero() }
+    }
+}
+
+priv fn begins(label: str, prefix: str) -> bool {
+    let name = std.text.lower(label)
+    name.len() >= prefix.len() && std.text.starts_with(name,prefix)
+}
+
+// Letters typed quickly spell a name. Repeating one letter steps through
+// the entries that begin with it.
+priv fn MenuState.search(mut s: MenuState, entries: [MenuEntry], from: u64, ch: u32, at: u64) -> u64 {
+    if s.typed.len == 0 || at < s.typed_at || at-s.typed_at > TYPE_WINDOW_NS { s.typed = "" }
+    let letter = ""
+    letter.push_char(std.text.Char.check(ch) ?? return NO_ENTRY)
+    let letter = std.text.lower(letter)
+    let repeated = s.typed == letter
+    s.typed_at = at
+    if !repeated { s.typed.push(letter) }
+    let opener = parent_entry(entries,from)
+    if s.typed.len > letter.len && begins(entries[from].label,s.typed) { return from }
+    let i = from
+    for _step in 0..entries.len() {
+        i = walk(entries,opener,i,true)
+        if i == NO_ENTRY { return NO_ENTRY }
+        if begins(entries[i].label,s.typed) { return i }
+        if i == from { return NO_ENTRY }
+    }
+    NO_ENTRY
+}
+
+/// Call from the handler that owns Cmds. The result is the entry to act on.
+/// The parent slice is the focus order that remains when the menu closes.
+pub fn Menu.handle<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    entries: [MenuEntry], event: MenuEvent, parent: [FocusTarget], rtl: bool,
+    send: |MenuEvent| -> Msg) -> Option<u64> {
+    if event is .Show(open) { m.show(mut s,mut root,mut cmds,entries,open,parent); return .None }
+    let .Some(layer) = m.live(s,root) else { return .None }
+    match event {
+        .Show(_) => ()
+        .Placed => if s.cursor != NO_ENTRY { cmds.focus(m.item_id(entries,s.cursor)) }
+        .Dismiss(request) => m.finish(mut s,mut root,mut cmds,request,parent)
+        .Aim(i) => if s.shows(entries,i) && s.waiting != i {
+            s.waiting = i
+            s.serial += 1
+            cmds.after(std.time.millis(AIM_MS),send(.Settled(s.serial)))
+        }
+        .Settled(serial) => if serial == s.serial && s.waiting != NO_ENTRY {
+            let i = s.waiting
+            m.hover(mut s,mut cmds,entries,i)
+        }
+        .Hover(i) => m.hover(mut s,mut cmds,entries,i)
+        .Type { from,ch,at } => if s.shows(entries,from) {
+            let i = s.search(entries,from,ch,at)
+            if i != NO_ENTRY { s.levels = entries[i].depth+1; m.move_to(mut s,mut cmds,entries,i) }
+        }
+        .Key { from,key } => {
+            if !s.shows(entries,from) { return .None }
+            let level = entries[from].depth
+            let opener = s.opener(level)
+            let inward = if rtl { ui.KeyIn.Left } else { ui.KeyIn.Right }
+            let outward = if rtl { ui.KeyIn.Right } else { ui.KeyIn.Left }
+            s.typed = ""
+            if key is .Tab { m.finish(mut s,mut root,mut cmds,layer.request(.Close),parent); return .None }
+            if key is .Escape && level == 0 {
+                m.finish(mut s,mut root,mut cmds,layer.request(.Escape),parent)
+                return .None
+            }
+            if key is .Escape || (key == outward && level > 0) {
+                s.levels = level
+                m.move_to(mut s,mut cmds,entries,opener)
+                return .None
+            }
+            if key == inward {
+                if has_children(entries,from) && actionable(entries[from]) { m.enter(mut s,mut cmds,entries,from) }
+                return .None
+            }
+            let to = match key {
+                .Down => walk(entries,opener,from,true)
+                .Up => walk(entries,opener,from,false)
+                .Home => walk(entries,opener,NO_ENTRY,true)
+                .End => walk(entries,opener,NO_ENTRY,false)
+                _ => NO_ENTRY
+            }
+            if to != NO_ENTRY { s.levels = level+1; m.move_to(mut s,mut cmds,entries,to) }
+        }
+        .Activate(i) => {
+            if !s.shows(entries,i) || !actionable(entries[i]) { return .None }
+            if entries[i].kind is .Submenu {
+                if has_children(entries,i) { m.enter(mut s,mut cmds,entries,i) }
+                return .None
+            }
+            if entries[i].stays { m.move_to(mut s,mut cmds,entries,i) }
+            else { m.finish(mut s,mut root,mut cmds,layer.request(.Close),parent) }
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn Menu.enter<Msg>(m: Menu, mut s: MenuState, mut cmds: ui.Cmds<Msg>, entries: [MenuEntry], i: u64) {
+    let first = walk(entries,i,NO_ENTRY,true)
+    s.expand(entries,i)
+    m.move_to(mut s,mut cmds,entries,if first == NO_ENTRY { i } else { first })
+}
+
+priv fn Menu.hover<Msg>(m: Menu, mut s: MenuState, mut cmds: ui.Cmds<Msg>, entries: [MenuEntry], i: u64) {
+    s.waiting = NO_ENTRY
+    if !s.shows(entries,i) { return }
+    let level = entries[i].depth
+    let keep = has_children(entries,i) && actionable(entries[i])
+    if keep { s.expand(entries,i) }
+    s.levels = std.num.min<u64>(s.levels,if keep { level+2 } else { level+1 })
+    if actionable(entries[i]) { m.move_to(mut s,mut cmds,entries,i) }
+}
+
+/// Drop the registration before removing the opener or leaving its page.
+pub fn Menu.unmount<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    scene: ui.Scene<Msg>, parent: [FocusTarget]) {
+    if s.layer is .Some(layer) && m.popup.unmount(mut root,mut cmds,layer,scene,parent) { s.forget() }
+}
+
+/// Filter before ordinary dispatch. An outside press closes the whole menu.
+/// The pointer's direction keeps a submenu open while moving toward it.
+pub fn Menu.host<Msg>(m: Menu, mut s: MenuState, root: RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent) -> DismissRoute {
+    let .Some(layer) = m.live(s,root) else { return .Pass }
+    if ev.kind == ui.engine.EV_MOVE && ev.input(0.0,0.0) is .Some(.Move { x,y }) {
+        s.aiming = s.levels > 1 && scene.rect_of(m.panel(s.levels-1)) is .Some(r) && toward(s.x,s.y,x,y,r)
+        s.x = x
+        s.y = y
+    }
+    let branches = [m.panel(1),m.panel(2),m.panel(3)]
+    s.gesture.host(layer,root,scene,ev,branches,if s.fixed { ui.Id.none() } else { m.popup.trigger })
+}
+
+// Extend the last movement to the panel's near edge.
+priv fn toward(x0: f32, y0: f32, x: f32, y: f32, r: ui.Rect) -> bool {
+    if r.contains(x,y) { return false }
+    let edge = if x < r.x { r.x } else if x > r.right() { r.right() } else { return false }
+    let dx = x-x0
+    if dx == 0.0 || (dx > 0.0) != (edge > x) { return false }
+    let hit = y+(y-y0)*(edge-x)/dx
+    hit >= r.y && hit <= r.bottom()
+}
+
+/// Run after input and after each scene step. It follows the trigger and the
+/// open submenus on the committed scene. Send its result back to handle.
+pub fn Menu.settle<Msg>(m: Menu, mut s: MenuState, root: RootView, mut scene: ui.Scene<Msg>,
+    entries: [MenuEntry]) -> Option<MenuEvent> {
+    let .Some(layer) = m.live(s,root) else { return .None }
+    let changed = false
+    for level in 0..s.levels {
+        if level == 0 && s.fixed { continue }
+        let id = if level == 0 { m.popup.trigger } else { m.item_id(entries,s.path[level-1]) }
+        if scene.rect_of(id) is .Some(r) && r != s.anchors[level] { s.anchors[level] = r; changed = true }
+    }
+    if changed { scene.invalidate() }
+    if s.due {
+        // A panel is drawn one step after it was asked for. Focus follows it.
+        let id = m.item_id(entries,s.cursor)
+        if scene.rect_of(id) is .None { return .None }
+        s.due = false
+        return if scene.focused() == id { .None } else { .Some(.Placed) }
+    }
+    if scene.pressed() == m.popup.trigger { return .None }
+    match layer.focus(root,scene,[m.panel(1),m.panel(2),m.panel(3)]) {
+        .Some(request) => .Some(.Dismiss(request))
+        .None => .None
+    }
+}
+
+/// Declare the trigger. The trigger's ID in Menu.new must be this button.
+/// Down opens on the first entry and Up on the last.
+pub fn Menu.trigger<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, key: str, label: str,
+    spec: ButtonSpec, p: Palette, send: |MenuEvent| -> Msg) {
+    let open = m.live(s,root)
+    let disabled = spec.disabled || v.scope_id().child(key) != m.popup.trigger
+    button_with(mut v,key,label,ButtonSpec { disabled,..spec },p,send(m.toggle(open,root)))
+    m.opens(mut v,open,root,disabled,send)
+}
+
+/// The narrow second half of a split button. Only the arrow is painted and
+/// the label is spoken. Its button is `menu_arrow_id(id)`.
+pub fn Menu.arrow<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, key: str, label: str,
+    spec: ButtonSpec, p: Palette, send: |MenuEvent| -> Msg) {
+    let plain = spec.disabled || spec.kind is .Normal || spec.kind is .Quiet
+    let fill = if spec.disabled { p.control } else { match spec.kind {
+        .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
+    } }
+    let fg = if spec.disabled { p.disabled_ink() } else { match spec.kind {
+        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
+    } }
+    let style = v.style(ui.Style { bg: .Some(ink(fill)),color: .Some(ui.Color.clear()),radius: p.tokens.corners.control,
+        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })),border_w: p.tokens.interaction.stroke,
+        pressed_border: .Some(ink(if plain { p.focus } else { fg })),
+        hover_bg: .Some(if spec.disabled { ink(fill) } else if plain { ink(p.hover) } else { p.filled_hover(fill,fg) }) })
+    let open = m.live(s,root)
+    let h = p.metrics().height(spec.height)
+    v.stack(key,ui.Box { w: .Fixed(MIN_TARGET),h: .Fixed(h) }) { mut v =>
+        let disabled = spec.disabled || v.scope_id().child("target") != m.popup.trigger
+        v.button_box("target",label,.Fill,.Fill,style,send(m.toggle(open,root)))
+        m.opens(mut v,open,root,disabled,send)
+        v.row("mark",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+            v.decorative()
+            chevron(mut v,.Down,fg)
+        }
+    }
+}
+
+pub fn menu_arrow_id(id: ui.Id) -> ui.Id { id.child("target") }
+
+priv fn Menu.toggle(m: Menu, open: Option<DismissableLayer>, root: RootView) -> MenuEvent {
+    match open {
+        .Some(layer) => .Dismiss(layer.request(.Close))
+        .None => .Show(MenuOpen { request: m.popup.request(root) })
+    }
+}
+
+// Bind to the trigger's button, just declared.
+priv fn Menu.opens<Msg>(m: Menu, mut v: ui.View<Msg>, open: Option<DismissableLayer>, root: RootView, disabled: bool,
+    send: |MenuEvent| -> Msg) {
+    if disabled { v.describe(ui.DISABLED,""); return }
+    if open is .Some(_) { v.describe(ui.EXPANDED,""); return }
+    let show = MenuOpen { request: m.popup.request(root) }
+    v.on_key(.Down,ui.Mods {},send(.Show(show)))
+    v.on_key(.Up,ui.Mods {},send(.Show(MenuOpen { y: 1.0,..show })))
+}
+
+/// Attach to the node just declared, such as a list row. A right click opens
+/// at the pointer. Shift+F10 opens below the node when it has focus.
+pub fn Menu.context<Msg>(m: Menu, mut v: ui.View<Msg>, root: RootView, send: |MenuEvent| -> Msg) {
+    let show = MenuOpen { request: m.popup.request(root) }
+    let rtl = v.rtl()
+    v.on_input(|move e| match e.kind {
+        .Down { button: .Right,.. } => .Send(send(.Show(MenuOpen { x: e.rect.x+e.x,y: e.rect.y+e.y,..show })))
+        .Key { key: .F { n: 10 },repeat: false } => if e.mods == (ui.Mods { shift: true }) {
+            let x = if rtl { e.rect.right() } else { e.rect.x }
+            .Send(send(.Show(MenuOpen { x: std.num.max<f32>(x,0.0),y: e.rect.bottom(),..show })))
+        } else { .Pass }
+        _ => .Pass
+    })
+}
+
+@derive(Copy)
+priv enum Way { Down, Start, End }
+
+priv fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
+    v.canvas("chevron",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
+        let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink(color), caps: ui.CAP_ROUND }
+        let (a,b,d) = match way {
+            .Down => (ui.canvas.Pt.new(2.5,4.5),ui.canvas.Pt.new(6.0,8.0),ui.canvas.Pt.new(9.5,4.5))
+            .End => (ui.canvas.Pt.new(4.5,2.5),ui.canvas.Pt.new(8.0,6.0),ui.canvas.Pt.new(4.5,9.5))
+            .Start => (ui.canvas.Pt.new(7.5,2.5),ui.canvas.Pt.new(4.0,6.0),ui.canvas.Pt.new(7.5,9.5))
+        }
+        c.line(a,b,pen)
+        c.line(b,d,pen)
+    }
+}
+
+@derive(Copy)
+priv struct MenuShape { marks: bool, arrows: bool, hints: bool, width: f32, height: f32, count: u64 }
+
+priv const MARK_W: f32 = 14.0
+
+priv fn row_height(e: MenuEntry, p: Palette) -> f32 {
+    if e.kind is .Rule { p.tokens.space.inset } else { p.metrics().control }
+}
+
+priv fn Menu.shape<Msg>(m: Menu, mut v: ui.View<Msg>, entries: [MenuEntry], opener: u64, p: Palette) -> MenuShape {
+    let (start,end) = level_range(entries,opener)
+    let depth = if opener == NO_ENTRY { 0u64 } else { entries[opener].depth+1 }
+    let out = MenuShape { marks: false,arrows: false,hints: false,width: 0.0,height: 2.0*p.tokens.space.tight+2.0*p.tokens.interaction.stroke,count: 0 }
+    let face = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+    let names = 0.0f32
+    let hints = 0.0f32
+    for i in start..end {
+        if entries[i].depth != depth { continue }
+        out.height += row_height(entries[i],p)
+        if entries[i].kind is .Check(_) | .Radio(_) { out.marks = true }
+        if entries[i].kind is .Submenu { out.arrows = true }
+        if !(entries[i].kind is .Heading | .Rule) { out.count += 1 }
+        names = std.num.max<f32>(names,v.measure_text(entries[i].label,face))
+        if entries[i].hint.len > 0 { hints = std.num.max<f32>(hints,v.measure_text(entries[i].hint,face)); out.hints = true }
+    }
+    let gap = p.metrics().gap
+    let want = names+2.0*(p.tokens.space.tight+p.tokens.interaction.stroke+p.tokens.space.inline_gap)+2.0
+    if out.marks { want += MARK_W+gap }
+    if out.arrows { want += 12.0+gap }
+    if out.hints { want += hints+2.0*gap }
+    out.width = std.num.max<f32>(m.spec.min_width,std.num.min<f32>(m.spec.max_width,std.f32.ceil(want)))
+    out
+}
+
+/// Render last in the root stack, after the trigger. Nothing here can open,
+/// close or move focus. An open menu appears once settle has seen its trigger.
+pub fn Menu.render<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootView, entries: [MenuEntry],
+    p: Palette, words: Labels, send: |MenuEvent| -> Msg) -> bool {
+    let .Some(layer) = m.live(s,root) else { return false }
+    let rtl = v.rtl()
+    let direction = if rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let view = ui.Rect.new(0.0,0.0,v.width(),v.height())
+    let portal = Portal { host: m.host,origin: m.popup.trigger,owner: layer.owner }
+    let drawn = false
+    for level in 0..s.levels {
+        let anchor = s.anchors[level]
+        if anchor.w <= 0.0 || anchor.h <= 0.0 { break }
+        let opener = s.opener(level)
+        let shape = m.shape(mut v,entries,opener,p)
+        if shape.count == 0 { break }
+        // The first row of a submenu lines up with the entry that opened it.
+        let lift = p.tokens.space.tight+p.tokens.interaction.stroke
+        let from = if level == 0 { anchor } else { ui.Rect.new(anchor.x,anchor.y-lift,anchor.w,anchor.h+lift) }
+        let place = if level == 0 {
+            Placement { edge: m.spec.edge,align: m.spec.align,gap: if s.fixed { 0.0 } else { p.tokens.space.stack },
+                direction,scale: m.spec.scale,inset: ui.Insets.all(p.tokens.space.stack) }
+        } else {
+            Placement { edge: .End,gap: p.tokens.space.tight,direction,scale: m.spec.scale,
+                inset: ui.Insets.all(p.tokens.space.stack) }
+        }
+        let .Some(out) = place.place(from,view,ui.Size { w: shape.width,h: shape.height }) else { break }
+        let key = m.level_key(level)
+        drawn = portal.position(mut v,root,key,out.layout(),true) { mut v =>
+            m.level(mut v,s,entries,opener,shape,out,direction,p,words,send)
+        }
+        if !drawn { break }
+    }
+    drawn
+}
+
+priv fn Menu.level<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, entries: [MenuEntry], opener: u64, shape: MenuShape,
+    out: Placed, direction: ui.Direction, p: Palette, words: Labels, send: |MenuEvent| -> Msg) {
+    let (start,end) = level_range(entries,opener)
+    let depth = if opener == NO_ENTRY { 0u64 } else { entries[opener].depth+1 }
+    let style = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,direction,
+        bg: .Some(ink(p.surface)),radius: p.tokens.corners.panel,border_w: p.tokens.interaction.stroke,border: .Some(ink(p.outline)) }))
+    let panel = v.open_col("panel",ui.Box { style,w: .Fixed(out.rect.w),h: .Fixed(out.rect.h),
+        pad: ui.Insets.all(p.tokens.space.tight+p.tokens.interaction.stroke) })
+    defer v.end(move panel)
+    if opener == NO_ENTRY { v.describe(0u8,m.label) } else { v.describe(0u8,entries[opener].label) }
+    let list = v.open_scroll("list",ui.Box { h: .Fill })
+    defer v.end(move list)
+    let position = 0u64
+    let caption = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    for i in start..end {
+        if entries[i].depth != depth { continue }
+        let h = row_height(entries[i],p)
+        if entries[i].kind is .Rule {
+            v.col_at("entry",i,ui.Box { h: .Fixed(h),justify: .Center }) { mut v => rule(mut v,"line",p) }
+            continue
+        }
+        if entries[i].kind is .Heading {
+            v.row_at("entry",i,ui.Box { h: .Fixed(h),align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+                v.text("name",entries[i].label,caption)
+                v.describe_heading()
+            }
+            continue
+        }
+        position += 1
+        m.entry(mut v,s,entries,i,position,shape,h,direction is .RightToLeft,p,words,send)
+    }
+}
+
+priv fn Menu.entry<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, entries: [MenuEntry], i: u64, position: u64, shape: MenuShape,
+    h: f32, rtl: bool, p: Palette, words: Labels, send: |MenuEvent| -> Msg) {
+    let kind = entries[i].kind
+    let off = entries[i].disabled
+    let open = kind is .Submenu && s.levels > entries[i].depth+1 && s.path[entries[i].depth] == i
+    let at = s.cursor == i
+    let fg = if off { p.disabled_ink() } else if entries[i].danger { p.error } else { p.text }
+    let fill = if (at || open) && !off { ink(p.hover) } else { ui.Color.clear() }
+    let face = ui.Font.sized(p.tokens.type_scale.body,ui.FACE_MEDIUM)
+    let style = v.style(ui.Style { bg: .Some(fill),color: .Some(ui.Color.clear()),font: face,
+        hover_bg: .Some(if off { ui.Color.clear() } else { ink(p.hover) }),radius: p.tokens.corners.control,
+        border_w: p.tokens.interaction.stroke,border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)) })
+    let name = v.style(ui.Style { font: face,color: .Some(ink(fg)) })
+    let quiet = v.style(ui.Style { font: face,color: .Some(ink(p.muted)) })
+    v.stack_at("entry",i,ui.Box { h: .Fixed(h) }) { mut v =>
+        v.button_box("target",entries[i].label,.Fill,.Fill,style,send(.Activate(i)))
+        match kind {
+            .Check(on) => v.describe_switch(on)
+            .Radio(on) => v.describe_radio(on)
+            _ => ()
+        }
+        let state = (if off { ui.DISABLED } else { 0u8 }) | (if open { ui.EXPANDED } else { 0u8 })
+        let place = "${position} ${words.of} ${shape.count}"
+        let said = if kind is .Submenu { words.submenu.clone() } else { entries[i].hint.clone() }
+        v.describe(state,if said.len > 0 { "${said}, ${place}" } else { place })
+        let typing = s.typed.len > 0
+        let typed_at = s.typed_at
+        let aiming = s.aiming
+        let idle = s.waiting == i || (at && s.levels <= entries[i].depth+(if open { 2 } else { 1 }))
+        v.on_input(|move e| match e.kind {
+            .Move => if idle || (off && s.levels == entries[i].depth+1) { .Pass }
+                else if aiming && !open { .Send(send(.Aim(i))) } else { .Send(send(.Hover(i))) }
+            .Key { key,repeat } => match key {
+                .Down | .Up | .Home | .End | .Left | .Right => if e.mods == (ui.Mods {}) { .Send(send(.Key { from: i,key })) } else { .Pass }
+                // The press that opened or closed a level must not act twice.
+                .Escape | .Tab => if repeat { .Take } else { .Send(send(.Key { from: i,key })) }
+                .Enter => if repeat { .Take } else { .Pass }
+                .Space => if repeat { .Take }
+                    else if typing && e.time_ns >= typed_at && e.time_ns-typed_at <= TYPE_WINDOW_NS { .Send(send(.Type { from: i,ch: 32,at: e.time_ns })) }
+                    else { .Pass }
+                _ => .Pass
+            }
+            .Text { text } => {
+                let c = std.text.decode_char(text,0)
+                if c.len == 0 || c.c < 33 { .Pass } else { .Send(send(.Type { from: i,ch: c.c,at: e.time_ns })) }
+            }
+            _ => .Pass
+        })
+        v.row("face",ui.Box { h: .Fill,align: .Center,gap: p.metrics().gap,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+            v.decorative()
+            if shape.marks {
+                v.row("mark",ui.Box { w: .Fixed(MARK_W),h: .Fixed(MARK_W),align: .Center,justify: .Center }) { mut v =>
+                    if kind is .Check(true) {
+                        v.canvas("check",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
+                            let pen = ui.canvas.StrokeStyle { width: 1.6, ink: ink(fg), caps: ui.CAP_ROUND }
+                            c.line(ui.canvas.Pt.new(1.5,6.0),ui.canvas.Pt.new(4.5,9.0),pen)
+                            c.line(ui.canvas.Pt.new(4.5,9.0),ui.canvas.Pt.new(10.5,3.0),pen)
+                        }
+                    } else if kind is .Radio(true) {
+                        let dot = v.style(ui.Style { bg: .Some(ink(fg)),corners: .Circle })
+                        v.rect("dot",ui.Box { w: .Fixed(6.0),h: .Fixed(6.0),style: dot })
+                    }
+                }
+            }
+            v.text_box("name",entries[i].label,.Fill,.Hug,name)
+            if entries[i].hint.len > 0 { v.text("hint",entries[i].hint,quiet) }
+            if kind is .Submenu { chevron(mut v,if rtl { .Start } else { .End },p.muted) }
+        }
+    }
+}

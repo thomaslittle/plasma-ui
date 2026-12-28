@@ -33,6 +33,7 @@ pub struct Labels {
     error_prefix: str = "Error: "
     no_samples: str = "No samples"
     peak: str = "Peak"
+    submenu: str = "submenu"
     samples: Plurals = Plurals { one: "sample", other: "samples" }
     locale: Locale = .EnUS
 }
@@ -45,14 +46,14 @@ pub fn Locale.labels(locale: Locale) -> Labels {
             choose: "Option wählen", unavailable: "Auswahl nicht verfügbar", of: "von",
             previous: "Zurück", next: "Weiter", cancel: "Abbrechen", close: "Schließen",
             unchecked: "nicht ausgewählt", error_prefix: "Fehler: ", no_samples: "Keine Messwerte",
-            peak: "Spitze", samples: Plurals { one: "Messwert", other: "Messwerte" }
+            peak: "Spitze", submenu: "Untermenü", samples: Plurals { one: "Messwert", other: "Messwerte" }
         }
         .PlPL => Labels {
             locale, filter: "Filtruj urządzenia", empty: "Brak wyników", none: "Brak dostępnych",
             choose: "Wybierz opcję", unavailable: "Wybór niedostępny", of: "z",
             previous: "Wstecz", next: "Dalej", cancel: "Anuluj", close: "Zamknij",
             unchecked: "niezaznaczone", error_prefix: "Błąd: ", no_samples: "Brak próbek",
-            peak: "Szczyt", samples: Plurals { one: "próbka", few: "próbki", other: "próbek" }
+            peak: "Szczyt", submenu: "podmenu", samples: Plurals { one: "próbka", few: "próbki", other: "próbek" }
         }
     }
 }
