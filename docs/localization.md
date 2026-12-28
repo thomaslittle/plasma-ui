@@ -100,3 +100,14 @@ For a new comparison, save the previous executables first. Pass the previous acc
 **Measured.** Blood 0.0.24 passed the workspace check, all five lints with zero findings and all 94 gallery tests including the contrast suite. The plain and accessible releases built. The two private gallery runs and independent AT-SPI regression suite passed. The [scene tests](../examples/gallery/localization_tests.blood) include fallback from an empty prompt, live keyboard changes, independent app and device selections, reset and localized activity summaries.
 
 The temporary Input Overlay copy passed 67 tests, built and completed its private offline demo with the working-tree library. The separate frozen package test passed against the older committed core at `4e9fd11a471a`. Localization is local to this working tree. The core digest from `(cd plasma && sha256sum *.blood | sha256sum)` is `4cdb9a268ac1ebdf09d427bc7ce981e5bac57a147cc164e5fdc3d366e61a12a0`. Neither Input Overlay nor LinX was edited or repinned.
+
+## Adding a locale
+
+For a translation that uses existing number, date and plural rules, start with the closest `Locale.labels()` and override the strings you need. Keep the catalog in the host. Translate the filter name and errors as well as visible button labels.
+
+For a distinct regional profile, update [localization.blood](../plasma/localization.blood) and its [tests](../examples/gallery/localization_tests.blood) together.
+
+1. Add a Locale variant, canonical language tag and accepted aliases. Test the tag round trip and an unsupported tag.
+2. Supply the complete Labels catalog. Check plural categories at zero, one, teens and larger counts using words from the new language.
+3. Set grouping, decimal separator and numeric date order. Check negative numbers, grouping boundaries and leap days. Byte sizes reuse the number separator and keep the same SI symbols.
+4. Add the language to the [gallery picker](../examples/gallery/localization.blood) and its cycling logic. Change languages while a query is selected. Verify its text, focus and result IDs survive. Test reading direction independently of locale.

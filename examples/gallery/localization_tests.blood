@@ -197,3 +197,17 @@ test "sample summaries use the same regional grouping and plural rules as standa
     assert label_of(w,root.child("two").child("legend").child("count")) == "2 próbki"
     assert label_of(w,root.child("default").child("legend").child("count")) == "1 sample"
 }
+
+test "decimal byte sizes round once, promote units and cover the unsigned limit" {
+    let en = plasma.Locale.EnUS
+    assert en.byte_size(0) == "0 B" && en.byte_size(999) == "999 B"
+    assert en.byte_size(1000) == "1.00 kB"
+    assert en.byte_size(1004) == "1.00 kB" && en.byte_size(1005) == "1.01 kB"
+    assert en.byte_size(999994) == "999.99 kB"
+    assert en.byte_size(999995) == "1.00 MB"
+    assert plasma.Locale.DeDE.byte_size(12345670) == "12,35 MB"
+    assert plasma.Locale.PlPL.byte_size(1500000000) == "1,50 GB"
+    assert en.byte_size(1000000000000) == "1.00 TB"
+    assert en.byte_size(1000000000000000) == "1.00 PB"
+    assert en.byte_size(std.u64.MAX) == "18.45 EB"
+}

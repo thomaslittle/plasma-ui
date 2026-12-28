@@ -139,6 +139,24 @@ pub fn Locale.number(locale: Locale, value: i64, places: DecimalPlaces = 0) -> s
     move out
 }
 
+/// Decimal storage units. Round half up to hundredths before choosing the final suffix.
+pub fn Locale.byte_size(locale: Locale, bytes: u64) -> str {
+    if bytes < 1000 { return "${locale.integer(bytes)} B" }
+    let units = ["kB","MB","GB","TB","PB","EB"]
+    let index = 0u64
+    let scale = 1000u64
+    while bytes/scale >= 1000 && index+1 < units.len() {
+        scale *= 1000
+        index += 1
+    }
+    // Each scale is divisible by 100. Divide before rounding to keep u64.MAX safe.
+    let hundredth = scale/100
+    let count = bytes/hundredth
+    if bytes%hundredth >= hundredth/2 { count += 1 }
+    if count == 100000 && index+1 < units.len() { count = 100; index += 1 }
+    "${locale.number(count.to_i64(),2)} ${units[index]}"
+}
+
 /// Numeric Gregorian date. The caller supplies a civil day, without a time zone.
 pub fn Locale.date(locale: Locale, d: std.time.Date) -> Option<str> {
     if d.year < 1 || d.year > 9999 || d.day > std.time.days_in_month(d.year,d.month) { return .None }
