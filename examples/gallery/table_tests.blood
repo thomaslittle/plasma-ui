@@ -5,23 +5,23 @@ priv fn grid(s: gallery.State, mut v: ui.View<gallery.Msg>) {
         plasma.TableColumn { title: "Job" },
         plasma.TableColumn { title: "State",align: .Center },
         plasma.TableColumn { title: "Files",align: .End }
-    ],["Archive","Ready","128","Export","Active","24","Index","Queued","6"],s.palette(),{ i => .TableCell(i) })
+    ],["Archive","Ready","128","Export","Active","24","Index","Queued","6"],s.palette(),s.profile,{ e => .Table(e) })
 }
 
 priv fn cell(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
-    if msg is .TableCell(i) { s.profile = i; cmds.focus(plasma.table_cell_id(ui.key("jobs"),3,i)) }
+    if msg is .Table(e) && e is .Cell(i) { s.profile = i; cmds.focus(ui.key("jobs")) }
     move cmds
 }
 
 test "table cells announce their heading and traverse by column and row" {
     for mode in 0..4u64 {
-        let s = gallery.State { compact: mode%2 == 1,theme: mode/2 }
+        let s = gallery.State { profile: 1,compact: mode%2 == 1,theme: mode/2 }
         let w = ui.Scene.new<gallery.Msg>(480.0,240.0)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s,mut sh,ui.OutlineText {},grid)
-        let id = plasma.table_cell_id(ui.key("jobs"),3,1)
-        assert w.a11y.speak(id) == "State, Ready, button, 1 / 3"
-        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let id = ui.key("jobs")
+        assert std.text.contains(w.a11y.speak(id),"State, Ready, 1 / 3")
+        let r = w.rect_of(id.index(0).index(1).child("face")) ?? ui.Rect.zero()
         assert r.w > 0.0 && r.h >= 24.0
         let x = r.x+r.w*0.5
         let y = r.y+r.h*0.5
@@ -32,7 +32,7 @@ test "table cells announce their heading and traverse by column and row" {
         for k in keys {
             let _ = w.step_with(s,mut sh,ui.OutlineText {},grid)
             w.input_with(mut s,.Key { key: k.0 },grid,cell)
-            assert s.profile == k.1 && w.focused() == plasma.table_cell_id(ui.key("jobs"),3,k.1)
+            assert s.profile == k.1 && w.focused() == ui.key("jobs")
         }
     }
 }
@@ -46,4 +46,90 @@ test "table sorting remains stable across ties and rejects incomplete records" {
     assert down.len() == 3 && down[0] == 0 && down[1] == 2 && down[2] == 1
     assert sort.order(2,["A"]).len() == 0
     assert sort.order(0,[]).len() == 0
+}
+
+priv fn jobs(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let dir = if s.keys.rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let style = plasma.direction_style(mut v,dir)
+    v.col("sample",ui.Box { style }) { mut v =>
+        gallery.sorted_jobs(s,mut v,s.palette())
+        plasma.button(mut v,"after","After",.Normal,s.palette(),.Cycle)
+    }
+}
+
+priv fn change_job(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Table(e) {
+        s.clicks += 1
+        gallery.jobs_event(mut s,ui.key("sample").child("jobs"),e,mut cmds)
+    }
+    move cmds
+}
+
+test "one tab stop moves through headers and reveals rows in both directions" {
+    for rtl in [false,true] {
+        let s = gallery.State {}
+        s.keys.rtl = rtl
+        let w = ui.Scene.new<gallery.Msg>(480.0,240.0)
+        let shell = ui.FakeShell {}
+        let id = ui.key("sample").child("jobs")
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},jobs)
+        w.input_with(mut s,.Key { key: .Tab },jobs,change_job)
+        assert w.focused() == id
+        assert std.text.contains(w.a11y.speak(w.focused()),"Sort by Job")
+        w.input_with(mut s,.Key { key: if rtl { .Right } else { .Left } },jobs,change_job)
+        assert s.clicks == 0
+        w.input_with(mut s,.Key { key: if rtl { .Left } else { .Right } },jobs,change_job)
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},jobs)
+        assert s.cursor.at == 1
+        for i in 0..6u64 {
+            w.input_with(mut s,.Key { key: .Down },jobs,change_job)
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},jobs)
+            assert !s.cursor.header && s.cursor.at == i*3+1
+            assert w.focused() == id
+            let r = w.rect_of(id.child("rows").index(i).index(1).child("face")) ?? ui.Rect.zero()
+            assert r.h > 0.0 && r.bottom() <= s.palette().metrics().control*4.0+2.0
+        }
+        assert s.cursor.first == 3
+        w.input_with(mut s,.Key { key: .Tab },jobs,change_job)
+        assert w.focused() == ui.key("sample").child("after")
+    }
+}
+
+test "clicking a header sorts and keeps the source selection" {
+    let s = gallery.State {}
+    let w = ui.Scene.new<gallery.Msg>(480.0,240.0)
+    let shell = ui.FakeShell {}
+    let id = ui.key("sample").child("jobs")
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},jobs)
+    let row = id.child("rows").index(1).index(0).child("face")
+    let header = id.child("head").index(2).child("face")
+    for key in [row,header,header] {
+        let r = w.rect_of(key) ?? ui.Rect.zero()
+        assert r.w > 0.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },jobs,change_job)
+        w.input_with(mut s,.Up { x,y },jobs,change_job)
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},jobs)
+        assert s.job == .Some(3)
+        if key == header {
+            assert s.job_sort.column == 2
+            let speech = w.a11y.speak(id)
+            assert std.text.contains(speech,if s.clicks == 2 { "Ascending" } else { "Descending" })
+        }
+    }
+    assert s.clicks == 3 && s.job_sort.descending
+}
+
+priv fn empty_jobs(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    plasma.data_table(mut v,"jobs",[plasma.TableColumn { title: "Job" }],[],s.palette(),
+        s.job_sort,.None,s.cursor,3,plasma.Labels { empty: "No jobs" },{ e => .Table(e) })
+}
+
+test "empty data announces the supplied label without a blank target" {
+    let w = ui.Scene.new<gallery.Msg>(480.0,240.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(gallery.State {},mut shell,ui.OutlineText {},empty_jobs)
+    assert std.text.contains(w.a11y.speak(ui.key("jobs").child("empty")),"No jobs")
+    assert w.rect_of(ui.key("jobs").child("rows")) is .None
 }

@@ -19,6 +19,9 @@ pub fn Locale.tag(locale: Locale) -> str {
 /// Translate once in the host, then borrow the same catalog across controls.
 /// Partial struct literals inherit the existing English control vocabulary.
 pub struct Labels {
+    sort_by: str = "Sort by"
+    ascending: str = "Ascending"
+    descending: str = "Descending"
     filter: str = "Filter devices"
     empty: str = "No matches"
     none: str = "None available"
@@ -42,13 +45,15 @@ pub fn Locale.labels(locale: Locale) -> Labels {
     match locale {
         .EnUS => Labels {}
         .DeDE => Labels {
-            locale, filter: "Geräte filtern", empty: "Keine Treffer", none: "Keine verfügbar",
+            locale, sort_by: "Sortieren nach", ascending: "Aufsteigend", descending: "Absteigend",
+            filter: "Geräte filtern", empty: "Keine Treffer", none: "Keine verfügbar",
             choose: "Option wählen", unavailable: "Auswahl nicht verfügbar", of: "von",
             previous: "Zurück", next: "Weiter", cancel: "Abbrechen", close: "Schließen",
             unchecked: "nicht ausgewählt", error_prefix: "Fehler: ", no_samples: "Keine Messwerte",
             peak: "Spitze", submenu: "Untermenü", samples: Plurals { one: "Messwert", other: "Messwerte" }
         }
         .PlPL => Labels {
+            sort_by: "Sortuj według", ascending: "Rosnąco", descending: "Malejąco",
             locale, filter: "Filtruj urządzenia", empty: "Brak wyników", none: "Brak dostępnych",
             choose: "Wybierz opcję", unavailable: "Wybór niedostępny", of: "z",
             previous: "Wstecz", next: "Dalej", cancel: "Anuluj", close: "Zamknij",

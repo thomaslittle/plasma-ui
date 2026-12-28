@@ -1,6 +1,7 @@
 namespace gallery
 
-const JOBS: [str;9] = ["Archive","Ready","128","Export","Active","024","Index","Queued","006"]
+const JOBS: [str;18] = ["Archive","Ready","128","Export","Active","024","Index","Queued","006",
+    "Backup","Ready","208","Verify","Ready","036","Import","Queued","012"]
 
 fn sorted_jobs(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
     let rows = s.job_sort.order(3,JOBS)
@@ -14,6 +15,15 @@ fn sorted_jobs(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
         plasma.TableColumn { title: "Job" },
         plasma.TableColumn { title: "State",align: .Center },
         plasma.TableColumn { title: "Files",align: .End }
-    ],values.view_of(),p,s.job_sort,selected,p.metrics().control*3.0,"No jobs",
-        { i => .JobSort(i) },{ i => .TableCell(i) })
+    ],values.view_of(),p,s.job_sort,selected,s.cursor,3,plasma.Labels { empty: "No jobs" },{ e => .Table(e) })
+}
+
+fn jobs_event(mut s: State, owner: ui.Id, e: plasma.TableEvent, mut cmds: ui.Cmds<Msg>) {
+    s.cursor.apply(e,3,JOBS.len(),3)
+    if e is .Sort(i) && i < 3 { s.job_sort = s.job_sort.choose(i) }
+    if e is .Cell(i) && i < JOBS.len() {
+        let order = s.job_sort.order(3,JOBS)
+        s.job = .Some(order[i/3])
+    }
+    if !(e is .Scroll(_)) { cmds.focus(owner) }
 }

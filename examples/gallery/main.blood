@@ -36,12 +36,8 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == KEYBOARD { s.keys.handle(event,mut cmds) }
         return move cmds
     }
-    if msg is .TableCell(i) {
-        if s.page == 6 && i < 9 {
-            let order = s.job_sort.order(3,JOBS)
-            s.job = .Some(order[i/3])
-            cmds.focus(plasma.table_cell_id(body_id(6).child("jobs").child("rows"),3,i))
-        }
+    if msg is .Table(e) {
+        if s.page == 6 { jobs_event(mut s,body_id(6).child("jobs"),e,mut cmds) }
         return move cmds
     }
     if msg is .Pick(i) { cmds.focus(plasma.segment_id(sample_id(3).child("layout"),i)) }

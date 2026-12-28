@@ -9,19 +9,106 @@ pub struct TableColumn {
     align: TableAlign = .Start
 }
 
-/// A row-major index in the data, excluding headings.
-pub fn table_cell_id(table: ui.Id, columns: u64, index: u64) -> ui.Id {
-    if columns == 0 { return table }
-    table.index(index/columns).index(index%columns).child("cell")
+@derive(Copy)
+pub enum TableEvent { Cell(u64), Header(u64), Sort(u64), Scroll(bool) }
+
+/// The table owns keyboard focus and exposes its current position as a live value.
+@derive(Copy)
+pub struct TableCursor {
+    header: bool = true
+    at: u64 = 0
+    first: u64 = 0
 }
 
-/// Small rectangular tables. A partial last row has no invented cells.
-/// Consumers focus table_cell_id on receiving pick. Rows need no local state.
+pub fn TableCursor.apply(mut c: TableCursor, event: TableEvent, columns: u64, count: u64, visible: u64) {
+    if columns == 0 || visible == 0 { return }
+    let rows = count/columns + (if count%columns == 0 { 0u64 } else { 1u64 })
+    let last = if rows > visible { rows-visible } else { 0u64 }
+    c.first = std.num.min<u64>(last,c.first)
+    match event {
+        .Header(i) | .Sort(i) => if i < columns {
+            c.header = true
+            c.at = i
+            if event is .Sort(_) { c.first = 0 }
+        }
+        .Cell(i) => if i < count {
+            c.header = false
+            c.at = i
+            let row = i/columns
+            if row < c.first { c.first = row }
+            if row-c.first >= visible { c.first = row-visible+1 }
+        }
+        .Scroll(down) => {
+            if down && c.first < last { c.first += 1 }
+            if !down && c.first > 0 { c.first -= 1 }
+            if !c.header && count > 0 {
+                let row = std.num.max<u64>(c.first,std.num.min<u64>(c.at/columns,c.first+visible-1))
+                c.at = std.num.min<u64>(count-1,row*columns+c.at%columns)
+            }
+        }
+    }
+}
+
+priv fn table_input<Msg>(mut v: ui.View<Msg>, columns: [TableColumn], cells: [str], p: Palette,
+    pos: TableCursor, visible: u64, sortable: bool, selected: Option<u64>, heading: str, send: |TableEvent| -> Msg) {
+    let n = columns.len()
+    let count = cells.len()
+    let at = pos.at
+    let row = at/n
+    let h = p.metrics().control
+    let gap = p.tokens.space.seam
+    let rtl = v.rtl()
+    let rows = count/n + (if count%n == 0 { 0u64 } else { 1u64 })
+    if pos.header {
+        v.describe(0u8,heading)
+        across(mut v,at,0,n-1,true,send)
+        if pos.first*n+at < count { v.on_key(.Down,ui.Mods {},send(.Cell(pos.first*n+at))) }
+    } else {
+        let flags = if selected == .Some(row) { ui.SELECTED | ui.SELECTABLE } else if sortable { ui.SELECTABLE } else { 0u8 }
+        v.describe(flags,"${columns[at%n].title}, ${cells[at]}, ${row+1} / ${rows}")
+        across(mut v,at,row*n,std.num.min<u64>((row+1)*n,count)-1,false,send)
+        if row > 0 { v.on_key(.Up,ui.Mods {},send(.Cell(at-n))) }
+        else if sortable { v.on_key(.Up,ui.Mods {},send(.Header(at))) }
+        if at+n < count { v.on_key(.Down,ui.Mods {},send(.Cell(at+n))) }
+    }
+    v.describe_live_polite()
+    let activate = if pos.header { TableEvent.Sort(at) } else { TableEvent.Cell(at) }
+    v.on_key(.Enter,ui.Mods {},send(activate))
+    v.on_key(.Space,ui.Mods {},send(activate))
+    v.on_input { move e =>
+        if e.kind is .Wheel { dy, .. } && sortable && ((dy < 0.0 && pos.first > 0) || (dy > 0.0 && pos.first+visible < rows)) {
+            .Send(send(.Scroll(dy > 0.0)))
+        } else if e.kind is .Down { button, .. } && button is .Left { .Take }
+        else if e.kind is .Up { button } && button is .Left && e.x >= 0.0 && e.x < e.rect.w && e.y >= 0.0 && e.y < e.rect.h {
+            let ix = std.num.min<u64>(n-1,(e.x*n.to_f32()/e.rect.w).to_u64())
+            let col = if rtl { n-1-ix } else { ix }
+            if e.y < h && sortable { .Send(send(.Sort(col))) }
+            else if e.y >= h+gap {
+                let stride = if sortable { h } else { h+gap }
+                let i = (pos.first+((e.y-h-gap)/stride).to_u64())*n+col
+                if i < count { .Send(send(.Cell(i))) } else { .Take }
+            } else { .Take }
+        } else { .Pass }
+    }
+}
+
+priv fn across<Msg>(mut v: ui.View<Msg>, at: u64, first: u64, last: u64, header: bool, send: |TableEvent| -> Msg) {
+    if at > first {
+        v.on_key(if v.rtl() { .Right } else { .Left },ui.Mods {},send(if header { .Header(at-1) } else { .Cell(at-1) }))
+        v.on_key(.Home,ui.Mods {},send(if header { .Header(first) } else { .Cell(first) }))
+    }
+    if at < last {
+        v.on_key(if v.rtl() { .Left } else { .Right },ui.Mods {},send(if header { .Header(at+1) } else { .Cell(at+1) }))
+        v.on_key(.End,ui.Mods {},send(if header { .Header(last) } else { .Cell(last) }))
+    }
+}
+
 pub fn table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], cells: [str],
-    p: Palette, pick: |u64| -> Msg) {
+    p: Palette, current: u64, send: |TableEvent| -> Msg) {
     let n = columns.len()
     if n == 0 { return }
     let m = p.metrics()
+    let pos = TableCursor { header: false,at: if current < cells.len() { current } else { 0 } }
     let head = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_SEMIBOLD,p.muted)
     let header = v.style(ui.Style { bg: .Some(ink(p.control)),radius: p.tokens.corners.row })
     let padding = ui.Insets.xy(m.action_pad,0.0)
@@ -36,43 +123,41 @@ pub fn table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], cells: 
                 }
             }
         }
-        table_rows(mut v,columns,cells,p,.None,pick)
+        table_rows(mut v,columns,cells,p,.None,pos,cells.len(),false)
     }
+    if cells.len() > 0 { table_input(mut v,columns,cells,p,pos,cells.len(),false,.None,"",send) }
 }
 
 priv fn table_rows<Msg>(mut v: ui.View<Msg>, columns: [TableColumn], cells: [str], p: Palette,
-    selected: Option<u64>, pick: |u64| -> Msg) {
+    selected: Option<u64>, cursor: TableCursor, limit: u64, sortable: bool) {
     let n = columns.len()
     let m = p.metrics()
     let padding = ui.Insets.xy(m.action_pad,0.0)
-    let accent = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.accent)
+    let accent = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,p.text)
     let count = cells.len()
     let rows = count/n + (if count%n == 0 { 0u64 } else { 1u64 })
     let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
-    let target = v.style(ui.Style { font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
+    let cell = ui.Style { bg: .Some(ink(p.surface)),font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),
         hover_bg: .Some(ink(p.hover)),border_w: p.tokens.interaction.stroke,
-        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.row })
-    for i in 0..rows {
+        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)),radius: p.tokens.corners.row }
+    let target = v.style(cell)
+    let focus = v.style(ui.Style { border: .Some(ink(p.focus)),..cell })
+    let focus_selected = v.style(ui.Style { bg: .Some(p.selected_fill()),border: .Some(ink(p.focus)),..cell })
+    let chosen = v.style(ui.Style { bg: .Some(p.selected_fill()),hover_bg: .Some(p.selected_fill()),..cell })
+    for i in cursor.first..std.num.min<u64>(rows,cursor.first+limit) {
         v.row_ix(i,ui.Box { h: .Fixed(m.control) }) { mut v =>
             for j in 0..n {
                 let at = i*n+j
                 if at >= count { v.spacer("blank${j}",.Fill,.Fill); continue }
-                let name = "${columns[j].title}, ${cells[at]}"
                 v.stack_ix(j,ui.Box { w: .Fill,h: .Fill }) { mut v =>
-                    v.button_box("cell",name,.Fill,.Fill,target,pick(at))
-                    v.describe(if selected == .Some(i) { ui.SELECTED | ui.SELECTABLE } else { 0u8 },"${i+1} / ${rows}")
-                    let prev = if j > 0 { at-1 } else { at }
-                    let next = if j+1 < n && at+1 < count { at+1 } else { at }
-                    v.on_key(.Left,ui.Mods {},pick(if v.rtl() { next } else { prev }))
-                    v.on_key(.Right,ui.Mods {},pick(if v.rtl() { prev } else { next }))
-                    if i > 0 { v.on_key(.Up,ui.Mods {},pick(at-n)) }
-                    if at+n < count { v.on_key(.Down,ui.Mods {},pick(at+n)) }
-                    v.on_key(.Home,ui.Mods {},pick(i*n))
-                    v.on_key(.End,ui.Mods {},pick(std.num.min<u64>((i+1)*n,count)-1))
+                    let here = !cursor.header && cursor.at == at
+                    let style = if selected == .Some(i) { chosen } else { target }
+                    let flags = if selected == .Some(i) { ui.SELECTED | ui.SELECTABLE } else if sortable { ui.SELECTABLE } else { 0u8 }
                     v.row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,pad: padding,
+                        style: if !here { style } else if selected == .Some(i) { focus_selected } else { focus },
                         justify: match columns[j].align { .Start => .Start, .End => .End, .Center => .Center } }) { mut v =>
-                        v.decorative()
                         v.text("value",cells[at],if selected == .Some(i) { accent } else { text })
+                        v.describe(flags,"${columns[j].title}, ${i+1} / ${rows}")
                     }
                 }
             }
@@ -108,26 +193,54 @@ pub fn TableSort.order(s: TableSort, columns: u64, cells: [str]) -> Vec<u64> {
     move result
 }
 
-/// Headers stay outside the scrolling body. Selected is a displayed row.
+
 pub fn data_table<Msg>(mut v: ui.View<Msg>, key: str, columns: [TableColumn], cells: [str], p: Palette,
-    sort: TableSort, selected: Option<u64>, height: f32, empty: str, choose: |u64| -> Msg, pick: |u64| -> Msg) {
-    if columns.len() == 0 { return }
+    sort: TableSort, selected: Option<u64>, cursor: TableCursor, visible: u64, words: Labels, send: |TableEvent| -> Msg) {
+    let n = columns.len()
+    if n == 0 || visible == 0 { return }
     let m = p.metrics()
     let label = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let head = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_SEMIBOLD,p.text)
+    let style = v.style(ui.Style { bg: .Some(ink(p.control)),hover_bg: .Some(ink(p.hover)),
+        color: .Some(ui.Color.clear()),font: ui.Font.sized(0.0,0u8),radius: p.tokens.corners.row })
+    let focus = v.style(ui.Style { bg: .Some(ink(p.control)),border_w: p.tokens.interaction.stroke,
+        border: .Some(ink(p.focus)),radius: p.tokens.corners.row })
+    let pos = if (cursor.header && cursor.at >= n) || (!cursor.header && cursor.at >= cells.len()) {
+        TableCursor {}
+    } else { cursor }
     v.col(key,ui.Box { gap: p.tokens.space.seam }) { mut v =>
         v.row("head",ui.Box { h: .Fixed(m.control) }) { mut v =>
-            for i in 0..columns.len() {
+            for i in 0..n {
                 let active = i == sort.column
                 let arrow = if !active { "" } else if sort.descending { " ↓" } else { " ↑" }
-                button_with(mut v,"column${i}","${columns[i].title}${arrow}",ButtonSpec { width: .Fill },p,choose(i))
-                if active { v.describe(0u8,if sort.descending { "Descending" } else { "Ascending" }) }
+                let order = if !active { "" } else if sort.descending { words.descending } else { words.ascending }
+                let here = pos.header && pos.at == i
+                v.stack_ix(i,ui.Box { w: .Fill,h: .Fill }) { mut v =>
+                    v.row("face",ui.Box { w: .Fill,h: .Fill,align: .Center,pad: ui.Insets.xy(m.action_pad,0.0),
+                        style: if here { focus } else { style },
+                        justify: match columns[i].align { .Start => .Start, .End => .End, .Center => .Center } }) { mut v =>
+                        v.text("title",columns[i].title,head)
+                        v.describe(0u8,"${words.sort_by} ${columns[i].title} ${order}")
+                        if active {
+                            v.row("glyph",ui.Box { w: .Hug }) { mut v =>
+                                v.decorative()
+                                v.text("arrow",arrow,head)
+                            }
+                        }
+                    }
+                }
             }
         }
-        if cells.len() == 0 { v.text("empty",empty,label) }
-        else {
-            v.scroll("rows",ui.Box { h: .Fixed(std.num.max<f32>(height,m.control)) }) { mut v =>
-                table_rows(mut v,columns,cells,p,selected,pick)
+        if cells.len() == 0 {
+            v.text("empty",words.empty,label)
+            v.describe_live_polite()
+        } else {
+            v.col("rows",ui.Box {}) { mut v =>
+                table_rows(mut v,columns,cells,p,selected,pos,visible,true)
             }
         }
     }
+    let order = if !pos.header || pos.at != sort.column { "" } else if sort.descending { words.descending } else { words.ascending }
+    let name = if pos.header { "${words.sort_by} ${columns[pos.at].title} ${order}" } else { "" }
+    table_input(mut v,columns,cells,p,pos,visible,true,selected,name,send)
 }
