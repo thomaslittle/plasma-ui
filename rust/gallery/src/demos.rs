@@ -79,32 +79,60 @@ impl Gallery {
         list.child(ui.checkbox("protected", "Protected files", CheckState::Unchecked, false))
     }
 
-    pub(super) fn tabs_demo(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
+    pub(super) fn tab_strip(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
         let pages = [
             ("General", &self.versions[0]),
             ("Devices", &self.versions[1]),
             ("Accounts", &self.versions[2]),
         ];
+        ui.tab_list(
+            "settings",
+            &pages,
+            self.tab_index,
+            self.tab_options,
+            cx.listener(|this, index: &usize, w, cx| {
+                this.tab_index = *index;
+                this.versions[*index].focus(w, cx);
+                cx.notify();
+            }),
+        )
+    }
+
+    pub(super) fn tabs_demo(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
+        let opts = self.tab_options;
+        let (label, text) = [
+            ("General", "Workspace preferences"),
+            ("Devices", "Connected devices"),
+            ("Accounts", "Account profiles"),
+        ][self.tab_index];
         ui.column()
             .items_start()
-            .child(ui.tabs(
-                "settings",
-                &pages,
-                self.tab_index,
-                false,
-                cx.listener(|this, index: &usize, w, cx| {
-                    this.tab_index = *index;
-                    this.versions[*index].focus(w, cx);
-                    cx.notify();
-                }),
-            ))
-            .child(ui.label(
-                [
-                    "Workspace preferences",
-                    "Connected devices",
-                    "Account profiles",
-                ][self.tab_index],
-            ))
+            .child(self.tab_strip(ui, cx))
+            .child(ui.tab_panel("settings-panel", label, ui.label(text)))
+            .child(
+                ui.row()
+                    .child(
+                        ui.toggle("vertical-tabs", "Vertical", opts.vertical, true)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tab_options.vertical = !this.tab_options.vertical;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        ui.toggle("manual-tabs", "Manual", opts.manual, true)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tab_options.manual = !this.tab_options.manual;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        ui.toggle("rtl-tabs", "RTL", opts.rtl, true)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tab_options.rtl = !this.tab_options.rtl;
+                                cx.notify();
+                            })),
+                    ),
+            )
     }
 
     pub(super) fn segments(&self, ui: Plasma, cx: &mut Context<Self>) -> Div {
@@ -183,9 +211,9 @@ impl Gallery {
                     .justify_between()
                     .child(ui.label("Show shortcuts"))
                     .child(
-                        ui.switch("keys", "Show shortcuts", self.keys, self.enabled)
+                        ui.switch("keys", "Show shortcuts", self.show_keys, self.enabled)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.keys = *checked;
+                                this.show_keys = *checked;
                                 cx.notify();
                             })),
                     ),

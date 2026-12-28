@@ -25,7 +25,7 @@ registry=$!
 gdbus wait --address "$address" --timeout 5 org.a11y.atspi.Registry
 if [[ ${1:-} == --theme ]]; then
     shift
-    if [[ ${1:-} == --toggle-speech || ${1:-} == --stack-speech || ${1:-} == --popup-speech || ${1:-} == --popover-speech || ${1:-} == --dialog-speech || ${1:-} == --alert-speech ]]; then
+    if [[ ${1:-} == --number-speech || ${1:-} == --inputs-speech || ${1:-} == --loading-speech || ${1:-} == --content-speech || ${1:-} == --labels-speech || ${1:-} == --media-speech || ${1:-} == --choices-speech || ${1:-} == --actions-speech || ${1:-} == --toasts-speech || ${1:-} == --surfaces-speech || ${1:-} == --slider-speech || ${1:-} == --toggle-speech || ${1:-} == --stack-speech || ${1:-} == --popup-speech || ${1:-} == --popover-speech || ${1:-} == --dialog-speech || ${1:-} == --alert-speech ]]; then
         export PLASMA_ORCA=1
         source scripts/native/atspi/reader
     fi

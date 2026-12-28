@@ -20,7 +20,7 @@ pub fn card_style<Msg>(mut v: ui.View<Msg>, p: Palette, edge: Option<ui.Color> =
 
 pub enum FieldNote { None, Help(str), Error(str) }
 
-// Blood 0.0.24 has no described-by field. View.field uses the same argument
+// Blood 0.0.25 has no described-by field. View.field uses the same argument
 // for accessible name and empty placeholder. Its final mark points to a copy
 // of the label at the end of the declaration buffer (ui/view.blood).
 // Share the note's UTF-8 bytes with that span, keeping the editable value and

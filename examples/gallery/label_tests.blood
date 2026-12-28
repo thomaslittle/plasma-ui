@@ -1,0 +1,113 @@
+namespace gallery.tests
+
+priv fn label_form(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    v.col("form",ui.Box { gap: 4.0 }) { mut v =>
+        let target = v.scope_id().child("input")
+        v.button("before","Before",.Clear)
+        plasma.label(mut v,"caption","Name for this recording configuration",target,p,!s.enabled)
+        let style = plasma.field_style(mut v,p)
+        v.field("input","Name",s.value,ui.FieldSpec { style },{ move text => .Edit(move text) })
+        if s.running { v.describe(ui.DISABLED,"") }
+        v.button("after","After",.Clear)
+    }
+}
+
+priv fn label_update(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Trap(.Wrap(id)) { cmds.focus(id) }
+    else { s.update(move msg) }
+    move cmds
+}
+
+priv fn label_route(mut g: plasma.LabelGesture, w: ui.Scene<gallery.Msg>, input: ui.Input) -> ui.Reply<gallery.Msg> {
+    g.route(w,input,{ id => .Trap(.Wrap(id)) })
+}
+
+test "wrapping label routes a click to the field and adds no Tab stop in either direction" {
+    let root = ui.key("form")
+    let caption = root.child("caption")
+    let target = root.child("input")
+    for compact in [false,true] {
+        let s = gallery.State { enabled: true, running: false, compact, value: "" }
+        let w = ui.Scene.new<gallery.Msg>(116.0,300.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+        assert w.a11y.speak(caption) == "Name for this recording configuration, text"
+        assert w.control(caption) is .None
+        let .Some(node) = w.slab.v.decl.find(caption) else { assert false; return }
+        let count = 0u64
+        for mark in w.slab.v.decl.marks.view_of() {
+            if mark.extra == 243u8 {
+                assert mark.node == node
+                assert mark.aux0 == (target.bits & 0xffffffffu64).to_u32()
+                assert mark.aux1 == (target.bits >> 32u64).to_u32()
+                count += 1
+            }
+        }
+        assert count == 1
+        w.input_with(mut s,.Focus(root.child("before")),label_form,label_update)
+        for shift in [false,false,true,true] {
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+            let previous = w.focused()
+            w.input_with(mut s,.Key { key: .Tab,mods: ui.Mods { shift } },label_form,label_update)
+            if previous != target { assert w.focused() == target }
+            else if shift { assert w.focused() == root.child("before") }
+            else { assert w.focused() == root.child("after") }
+        }
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+        let r = w.rect_of(caption) ?? ui.Rect.zero()
+        assert r.w == 116.0 && r.h > 30.0
+        let x = r.x+4.0
+        let y = r.bottom()-3.0
+        let g = plasma.LabelGesture.new()
+        assert label_route(mut g,w,.Down { x,y }) is .Take
+        assert w.focused() == root.child("before")
+        let .Send(msg) = label_route(mut g,w,.Up { x,y }) else { assert false; return }
+        ui.dispatch_with(mut w,mut s,move msg,label_form,label_update)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+        assert w.focused() == target
+        w.input_with(mut s,.Commit { text: "Studio" },label_form,label_update)
+        assert s.value == "Studio"
+    }
+}
+
+test "label rejects cancelled, dragged and stale presses and respects either disabled endpoint" {
+    let s = gallery.State { enabled: true, running: false }
+    let w = ui.Scene.new<gallery.Msg>(240.0,300.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+    let id = ui.key("form").child("caption")
+    let r = w.rect_of(id) ?? ui.Rect.zero()
+    let x = r.x+3.0
+    let y = r.y+3.0
+    let g = plasma.LabelGesture.new()
+    assert label_route(mut g,w,.Down { x,y }) is .Take
+    assert label_route(mut g,w,.Cancel) is .Pass
+    assert label_route(mut g,w,.Up { x,y }) is .Pass
+    assert label_route(mut g,w,.Down { x,y }) is .Take
+    assert label_route(mut g,w,.Move { x: x+12.0,y }) is .Take
+    assert label_route(mut g,w,.Up { x,y }) is .Take
+    assert label_route(mut g,w,.Down { x,y }) is .Take
+    s.enabled = false
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+    assert w.a11y.node(id) is .Some(n) && (n.flags & ui.DISABLED) != 0
+    assert label_route(mut g,w,.Up { x,y }) is .Take
+    assert label_route(mut g,w,.Down { x,y }) is .Pass
+    s.enabled = true
+    s.running = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},label_form)
+    assert w.control(ui.key("form").child("input")) is .None
+    assert label_route(mut g,w,.Down { x,y }) is .Pass
+}
+
+test "invalid labels leave the previous declaration untouched" {
+    let v = ui.View.new<bool>(8,200.0,100.0)
+    let p = plasma.Palette {}
+    v.button("input","Input",true)
+    plasma.label(mut v,"blank","  ",ui.key("input"),p,true)
+    plasma.label(mut v,"missing","Name",ui.Id.none(),p)
+    plasma.label(mut v,"self","Name",ui.key("self"),p)
+    assert v.node_count() == 1 && v.decl.marks.len() == 0
+}

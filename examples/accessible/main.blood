@@ -8,6 +8,7 @@ pub fn main() -> u8 {
         if !window.is_open() { return 2 }
         defer window.close()
         state.ui_scale = window.ui_scale()
+        defer state.artwork.close(mut window)
         defer state.typography.close(mut window)
         defer appearance.close()
         let bridge = plasma.atspi.Bridge.open(window,"Plasma UI","Plasma UI")
@@ -18,6 +19,7 @@ pub fn main() -> u8 {
         let timer = gallery.DemoClock {}
         let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
         let schedule = plasma.WindowSchedule.new()
+        let toast_due = 0u64
         loop {
             bridge.pump()
             if gallery.prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
@@ -32,14 +34,35 @@ pub fn main() -> u8 {
                     let (priority,message) = state.feedback()
                     let owner = state.root.current()
                     let event = state.root.notify(owner,priority,message)
-                    if !(event is .Silent) { let _ = bridge.announce(window,message,event is .Polite) }
+                    // Orca can interrupt a new toast with the focus return
+                    // from the old one. Let that event settle first. Keep
+                    // only the current committed message, never a backlog.
+                    if !state.notifications.active || message.len == 0 { toast_due = 0 }
+                    if !(event is .Silent) {
+                        if state.notifications.active {
+                            toast_due = std.perf.now_ns().saturating_add(150_000_000u64)
+                        } else { let _ = bridge.announce(window,message,event is .Polite) }
+                    }
                 }
             }
             let after = std.perf.now_ns()
-            let wait = bridge.wait_ms(gallery.poll_delay(state,appearance,timer,schedule,after))
+            let delay = gallery.poll_delay(state,appearance,timer,schedule,after)
+            if toast_due != 0 && after >= toast_due {
+                toast_due = 0
+                let (priority,message) = state.feedback()
+                if state.notifications.active && message.len != 0 {
+                    let _ = bridge.announce(window,message,priority is .Status)
+                }
+            }
+            if toast_due != 0 {
+                let wake = ui.Wakeup.At { deadline_ns: toast_due }
+                delay = wake.wait_ms(after,delay)
+            }
+            let wait = bridge.wait_ms(delay)
             let n = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
             for i in 0..n {
                 bridge.observe(events[i])
+                if state.inputs.active && gallery.filter_inputs(mut state,mut scene,window,events[i]) { continue }
                 if gallery.filter_layer(mut state,mut scene,events[i]) { continue }
                 if !window.route_event_with(events[i],mut scene,mut state,gallery.draw,gallery.on) { return 0 }
                 gallery.settle_focus(mut state,mut scene)

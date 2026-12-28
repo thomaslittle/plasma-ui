@@ -1,0 +1,51 @@
+namespace gallery.tests
+
+priv fn draw_surface(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let shell = v.open_stack("host",ui.Box.fill())
+    defer v.end(move shell)
+    v.button("open","Open",.Flip)
+    let host = ui.key("host")
+    let portal = plasma.Portal { host,origin: host.child("open"),owner: s.root.current() }
+    let p = s.preferences().palette()
+    let box = ui.Box { w: .Fixed(176.0), h: .Fixed(108.0), style: plasma.card_style(mut v,p) }
+    let layout = plasma.PortalLayout { align: .Start, justify: .Start, pad: ui.Insets { left: 8.0,top: 12.0 } }
+    let invalid = plasma.Dialog { title: "" }
+    assert !invalid.surface(mut v,s.root,portal,"surface",p,layout,box,{ _ => .Flip },{ mut _v,move _layer => () })
+    let dialog = plasma.Dialog { title: "Details", description: "Host supplied" }
+    assert !dialog.surface(mut v,s.root,portal,"wrong",p,layout,box,{ _ => .Flip },{ mut _v,move _layer => () })
+    let ok = dialog.surface(mut v,s.root,portal,"surface",p,layout,box,{ _ => .Flip }) { mut v,move layer =>
+        assert layer.owner == portal.owner
+        let title = plasma.type_style(mut v,13.0,ui.FACE_REGULAR,p.text)
+        v.text("name","Details",title)
+        plasma.button(mut v,"close","Done",.Normal,p,.Flip)
+    }
+    assert ok
+}
+
+test "a custom dialog keeps the modal name and the host layout without a generated header or scroll body" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            let s = gallery.State { theme,compact }
+            let host = ui.key("host")
+            let key = host.child("surface")
+            let panel = key.child("panel")
+            let close = panel.child("close")
+            let open = plasma.FocusTarget { id: host.child("open") }
+            let cmds = ui.Cmds.new<gallery.Msg>()
+            let base = s.root.current()
+            assert s.root.enter(mut cmds,base,plasma.FocusEntry { key,opener: open.id },[open],[plasma.FocusTarget { id: close }])
+            assert cmds.pop() is .Some(.Focus(id)) && id == close
+            let w = ui.Scene.new<gallery.Msg>(192.0,132.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_surface)
+            let rect = w.rect_of(panel) ?? ui.Rect.zero()
+            assert rect.x == 8.0 && rect.y == 12.0 && rect.w == 176.0 && rect.h == 108.0
+            assert std.text.contains(w.a11y.speak(panel),"Details")
+            assert std.text.contains(w.a11y.speak(close),"Done")
+            assert w.a11y.node(open.id) is .None
+            assert w.rect_of(plasma.dialog_body(key)) is .None
+            assert w.rect_of(plasma.focus_close_id(key)) is .None
+            assert w.rect_of(panel.child("dialog-description")) is .None
+        }
+    }
+}

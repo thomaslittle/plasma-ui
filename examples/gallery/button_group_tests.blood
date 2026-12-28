@@ -1,0 +1,132 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct ButtonGroupFixture {
+    group: plasma.KeyGroup
+    compact: bool = false
+    focus: plasma.RovingFocus = plasma.RovingFocus {}
+    action: ui.Id = ui.Id.none()
+    hits: u64 = 0
+}
+
+priv fn strip_event(event: plasma.NavEvent) -> plasma.NavEvent { event }
+
+priv fn draw_button_group(s: ButtonGroupFixture, mut v: ui.View<plasma.NavEvent>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let g = s.group
+    v.col("editor",ui.Box {}) { mut v =>
+        plasma.button(mut v,"before","Before",.Normal,p,.Activate(g.before))
+        plasma.group_entry(mut v,g,strip_event)
+        plasma.button_group(mut v,"actions",[
+            plasma.ButtonItem { key: "cut", label: "Cut" },
+            plasma.ButtonItem { key: "copy", label: "Copy", disabled: true },
+            plasma.ButtonItem { key: "paste", label: "Paste" }
+        ],g,p,strip_event)
+        plasma.button(mut v,"after","After",.Normal,p,.Activate(g.after))
+        plasma.group_entry(mut v,g,strip_event)
+    }
+}
+
+priv fn on_button_group(mut s: ButtonGroupFixture, move event: plasma.NavEvent,
+    move cmds: ui.Cmds<plasma.NavEvent>) -> ui.Cmds<plasma.NavEvent> {
+    let root = ui.key("editor").child("actions")
+    let targets = [
+        plasma.FocusTarget { id: plasma.button_group_id(root,"cut") },
+        plasma.FocusTarget { id: plasma.button_group_id(root,"copy"), disabled: true },
+        plasma.FocusTarget { id: plasma.button_group_id(root,"paste") }
+    ]
+    if s.focus.handle(mut cmds,s.group,targets,event) is .Some(id) {
+        s.action = id
+        s.hits += 1
+    }
+    move cmds
+}
+
+priv fn strip_key(mut w: ui.Scene<plasma.NavEvent>, mut s: ButtonGroupFixture,
+    key: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key, mods: ui.Mods { shift } },draw_button_group,on_button_group)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_button_group)
+}
+
+test "joined actions have one remembered Tab stop and skip disabled buttons on both axes" {
+    let editor = ui.key("editor")
+    let root = editor.child("actions")
+    let cut = plasma.button_group_id(root,"cut")
+    let copy = plasma.button_group_id(root,"copy")
+    let paste = plasma.button_group_id(root,"paste")
+    for vertical in [false,true] {
+        for rtl in [false,true] {
+            let g = plasma.KeyGroup { before: editor.child("before"), after: editor.child("after"),
+                axis: if vertical { .Vertical } else { .Horizontal }, rtl }
+            let s = ButtonGroupFixture { group: g, compact: rtl }
+            let w = ui.Scene.new<plasma.NavEvent>(280.0,180.0)
+            let shell = ui.FakeShell {}
+            let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_button_group)
+            let a = w.rect_of(cut) ?? ui.Rect.zero()
+            let b = w.rect_of(copy) ?? ui.Rect.zero()
+            let c = w.rect_of(paste) ?? ui.Rect.zero()
+            for r in [a,b,c] {
+                assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET
+                assert r.x >= 0.0 && r.right() <= 280.0
+            }
+            if vertical { assert a.bottom() < b.y && b.bottom() < c.y }
+            else if rtl { assert c.right() < b.x && b.right() < a.x }
+            else { assert a.right() < b.x && b.right() < c.x }
+            assert w.a11y.speak(cut) == "Cut, button"
+            assert w.a11y.speak(copy) == "Copy, button, dimmed" && w.control(copy) is .None
+            w.input_with(mut s,.Focus(g.before),draw_button_group,on_button_group)
+            strip_key(mut w,mut s,.Tab)
+            assert w.focused() == cut && w.focus_visible()
+            strip_key(mut w,mut s,if vertical { .Down } else if rtl { .Left } else { .Right })
+            assert w.focused() == paste && s.hits == 0
+            strip_key(mut w,mut s,.Enter)
+            assert s.hits == 1 && s.action == paste
+            strip_key(mut w,mut s,.Tab)
+            assert w.focused() == g.after
+            strip_key(mut w,mut s,.Tab,true)
+            assert w.focused() == paste
+            strip_key(mut w,mut s,if vertical { .Up } else if rtl { .Right } else { .Left })
+            assert w.focused() == cut && s.hits == 1
+            strip_key(mut w,mut s,.Space)
+            assert s.hits == 2 && s.action == cut
+            strip_key(mut w,mut s,.Tab,true)
+            assert w.focused() == g.before
+            w.input_with(mut s,.Activate { id: copy },draw_button_group,on_button_group)
+            for r in [b,c] {
+                let x = r.x+r.w*0.5
+                let y = r.y+r.h*0.5
+                w.input_with(mut s,.Down { x,y },draw_button_group,on_button_group)
+                w.input_with(mut s,.Up { x,y },draw_button_group,on_button_group)
+                let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_button_group)
+                assert w.focused() != copy
+            }
+            assert s.hits == 3 && s.action == paste && s.focus.cursor == paste
+        }
+    }
+}
+
+priv fn draw_bad_groups(g: plasma.KeyGroup, mut v: ui.View<plasma.NavEvent>) {
+    let p = plasma.Palette {}
+    v.col("invalid",ui.Box {}) { mut v =>
+        plasma.button_group(mut v,"duplicate",[
+            plasma.ButtonItem { key: "a", label: "A" },
+            plasma.ButtonItem { key: "a", label: "B" }
+        ],g,p,strip_event)
+        plasma.button_group(mut v,"missing",[plasma.ButtonItem { key: "", label: "A" }],g,p,strip_event)
+        plasma.button_group(mut v,"empty",[],g,p,strip_event)
+    }
+}
+
+test "invalid button groups emit no partial rail or actions" {
+    let g = plasma.KeyGroup { before: ui.Id.none(), after: ui.Id.none() }
+    let w = ui.Scene.new<plasma.NavEvent>(280.0,100.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(g,mut shell,ui.OutlineText {},draw_bad_groups)
+    let root = ui.key("invalid")
+    assert plasma.button_group_id(root,"").is_none()
+    assert plasma.button_group_id(ui.Id.none(),"a").is_none()
+    assert w.rect_of(root.child("duplicate")) is .None
+    assert w.rect_of(root.child("missing")) is .None
+    assert w.rect_of(root.child("empty")) is .None
+}

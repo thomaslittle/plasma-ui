@@ -1,0 +1,102 @@
+namespace gallery
+
+pub struct CommandsDemo {
+    active: bool = false
+    palette: plasma.CommandPalette = plasma.CommandPalette.new(ui.key("shell"),"commands")
+    wide: bool = false
+    pinned: bool = false
+    copies: u64 = 0
+    note: str = "Nothing run yet"
+}
+
+pub enum CommandsEvent { Toggle, Open, Send(plasma.CommandEvent) }
+
+const COPY: u64 = 3
+const PIN: u64 = 7
+const WIDE: u64 = 8
+
+pub fn commands_opener() -> ui.Id { sample_id(KEYBOARD).child("open") }
+
+pub fn command_list(demo: CommandsDemo) -> Vec<plasma.Command> {
+    [
+        plasma.Command { group: "NOTE",label: "New note",hint: "Ctrl+N",words: "add create" },
+        plasma.Command { group: "NOTE",label: "Open recent",hint: "Ctrl+R",words: "history" },
+        plasma.Command { group: "NOTE",label: "Rename",hint: "F2",words: "title" },
+        plasma.Command { group: "NOTE",label: "Make a copy",words: "duplicate" },
+        plasma.Command { group: "NOTE",label: "Restore deleted note",words: "undo trash",disabled: true },
+        plasma.Command { group: "VIEW",label: "Zoom in",hint: "Ctrl+=",words: "larger text" },
+        plasma.Command { group: "VIEW",label: "Zoom out",hint: "Ctrl+-",words: "smaller text" },
+        plasma.Command { group: "VIEW",label: if demo.pinned { "Unpin sidebar" } else { "Pin sidebar" },words: "panel" },
+        plasma.Command { group: "VIEW",label: if demo.wide { "Use narrow page" } else { "Use wide page" },words: "width layout" },
+        plasma.Command { group: "FIND",label: "Find in note",hint: "Ctrl+F",words: "search" },
+        plasma.Command { group: "FIND",label: "Find in all notes",hint: "Ctrl+Shift+F",words: "search" },
+        plasma.Command { group: "FIND",label: "Go to line",hint: "Ctrl+G",words: "jump" },
+        plasma.Command { group: "SHARE",label: "Copy link",words: "address" },
+        plasma.Command { group: "SHARE",label: "Export as text",words: "save download" },
+        plasma.Command { group: "SHARE",label: "Print",hint: "Ctrl+P",words: "paper" },
+    ]
+}
+
+fn CommandsDemo.handle(mut demo: CommandsDemo, mut root: plasma.RootView, move event: CommandsEvent, mut cmds: ui.Cmds<Msg>) {
+    let opener = commands_opener()
+    let parent = [plasma.FocusTarget { id: opener }]
+    match move event {
+        .Toggle => if root.depth() == 0 { demo = CommandsDemo { active: !demo.active } }
+        .Open => if demo.active {
+            let list = command_list(demo)
+            let _ = demo.palette.open(mut root,mut cmds,list.view_of(),opener,parent)
+        }
+        .Send(action) => {
+            let picked = demo.palette.handle(mut root,mut cmds,plasma.CommandSpec {},move action,parent)
+            if picked is .Some(i) {
+                demo.note = command_list(demo)[i].label.clone()
+                if i == COPY { demo.copies += 1 }
+                if i == PIN { demo.pinned = !demo.pinned }
+                if i == WIDE { demo.wide = !demo.wide }
+            }
+        }
+    }
+}
+
+fn commands_example(demo: CommandsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+    v.spacer("top",.Fill,.Fixed(p.metrics().gap))
+    v.col("sample",ui.Box { gap: p.metrics().gap }) { mut v =>
+        plasma.shortcuts(mut v,[plasma.Shortcut { key: .Char { ch: 'k' },mods: ui.Mods { cmd: true } }],{ _ => .Commands(.Open) })
+        v.text("palette","COMMAND PALETTE",label)
+        v.describe_heading()
+        v.text_box("how","Type a few letters of any word. Enter runs the highlighted command.",.Fill,.Hug,hint)
+        plasma.button(mut v,"open","Search commands   Ctrl K",.Normal,p,.Commands(.Open))
+        plasma.rule(mut v,"line",p)
+        v.text("last","LAST COMMAND",label)
+        v.describe_heading()
+        v.text("note",demo.note,text)
+        v.describe_live_polite()
+        let pinned = if demo.pinned { "Sidebar pinned" } else { "Sidebar not pinned" }
+        let width = if demo.wide { "wide page" } else { "narrow page" }
+        v.text("state","${pinned}, ${width}, ${demo.copies} copies",hint)
+    }
+}
+
+fn commands_layer(demo: CommandsDemo, root: plasma.RootView, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let list = command_list(demo)
+    let _ = demo.palette.render(mut v,root,list.view_of(),plasma.CommandSpec {},p,plasma.Labels {},
+        { move ev => .Commands(.Send(move ev)) })
+}
+
+fn State.shows_commands(s: State) -> bool { s.page == KEYBOARD && s.commands.active }
+
+/// Keep the highlighted command in view and the keyboard in the field.
+pub fn settle_commands(mut s: State, mut scene: ui.Scene<Msg>) {
+    if s.commands.palette.settle(s.root,mut scene) is .Some(ev) {
+        ui.dispatch_with(mut scene,mut s,.Commands(.Send(move ev)),draw,on)
+    }
+}
+
+fn filter_commands(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let (taken,msg) = s.commands.palette.host(s.root,scene,ev,{ move action => .Commands(.Send(move action)) })
+    if move msg is .Some(request) { ui.dispatch_with(mut scene,mut s,move request,draw,on) }
+    taken
+}

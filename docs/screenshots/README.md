@@ -1,5 +1,77 @@
 # Plasma gallery screenshots
 
+## Labels, type and links
+
+The [Labels gallery](../labels.md) runs on private Xvfb. Each pair shows 820 × 486 and 480 × 470 windows.
+
+| State | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- | --- |
+| Unread notes and removable Voice tag | [wide](labels/dark-wide-unread.png) · [narrow](labels/dark-narrow-unread.png) | [wide](labels/light-wide-unread.png) · [narrow](labels/light-narrow-unread.png) | [wide](labels/contrast-wide-unread.png) · [narrow](labels/contrast-narrow-unread.png) |
+| Music focused after removal | [wide](labels/dark-wide-removed.png) · [narrow](labels/dark-narrow-removed.png) | [wide](labels/light-wide-removed.png) · [narrow](labels/light-narrow-removed.png) | [wide](labels/contrast-wide-removed.png) · [narrow](labels/contrast-narrow-removed.png) |
+| Wrapping and code in Mix notes | [wide](labels/dark-wide-notes.png) · [narrow](labels/dark-narrow-notes.png) | [wide](labels/light-wide-notes.png) · [narrow](labels/light-narrow-notes.png) | [wide](labels/contrast-wide-notes.png) · [narrow](labels/contrast-narrow-notes.png) |
+| Visited link with focus restored | [wide](labels/dark-wide-visited.png) · [narrow](labels/dark-narrow-visited.png) | [wide](labels/light-wide-visited.png) · [narrow](labels/light-narrow-visited.png) | [wide](labels/contrast-wide-visited.png) · [narrow](labels/contrast-narrow-visited.png) |
+
+## Icons and images
+
+The [Media gallery](../media.md) runs on private Xvfb. Each pair shows 820 × 486 and 480 × 470 windows.
+
+| State | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- | --- |
+| Cover and group overflow | [wide](media/dark-wide-cover.png) · [narrow](media/dark-narrow-cover.png) | [wide](media/light-wide-cover.png) · [narrow](media/light-narrow-cover.png) | [wide](media/contrast-wide-cover.png) · [narrow](media/contrast-narrow-cover.png) |
+| Loading | [wide](media/dark-wide-loading.png) · [narrow](media/dark-narrow-loading.png) | [wide](media/light-wide-loading.png) · [narrow](media/light-narrow-loading.png) | [wide](media/contrast-wide-loading.png) · [narrow](media/contrast-narrow-loading.png) |
+| Unavailable and Retry | [wide](media/dark-wide-failed.png) · [narrow](media/dark-narrow-failed.png) | [wide](media/light-wide-failed.png) · [narrow](media/light-narrow-failed.png) | [wide](media/contrast-wide-failed.png) · [narrow](media/contrast-narrow-failed.png) |
+| Contain and expanded contributors | [wide](media/dark-wide-contain.png) · [narrow](media/dark-narrow-contain.png) | [wide](media/light-wide-contain.png) · [narrow](media/light-narrow-contain.png) | [wide](media/contrast-wide-contain.png) · [narrow](media/contrast-narrow-contain.png) |
+
+## Binary and exclusive choices
+
+The [routing gallery](../choices.md) runs on private Xvfb. Each pair shows 820 × 486 and 480 × 470 windows.
+
+| State | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- | --- |
+| Mixed inputs with Monitor focused | [wide](choices/dark-wide-mixed.png) · [narrow](choices/dark-narrow-mixed.png) | [wide](choices/light-wide-mixed.png) · [narrow](choices/light-narrow-mixed.png) | [wide](choices/contrast-wide-mixed.png) · [narrow](choices/contrast-narrow-mixed.png) |
+| Recording in Mono | [wide](choices/dark-wide-mono.png) · [narrow](choices/dark-narrow-mono.png) | [wide](choices/light-wide-mono.png) · [narrow](choices/light-narrow-mono.png) | [wide](choices/contrast-wide-mono.png) · [narrow](choices/contrast-narrow-mono.png) |
+| Mirrored controls with Stereo focused | [wide](choices/dark-wide-rtl.png) · [narrow](choices/dark-narrow-rtl.png) | [wide](choices/light-wide-rtl.png) · [narrow](choices/light-narrow-rtl.png) | [wide](choices/contrast-wide-rtl.png) · [narrow](choices/contrast-narrow-rtl.png) |
+
+## Actions and toggles
+
+The [Studio Mix gallery](../actions.md) uses local state in a private Xvfb session. Each pair links to 820 × 486 and 480 × 470 windows.
+
+| State | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- |
+| Loading with Finish focused | [wide](actions/dark-wide-busy.png) · [narrow](actions/dark-narrow-busy.png) | [wide](actions/light-wide-busy.png) · [narrow](actions/light-narrow-busy.png) | [wide](actions/contrast-wide-busy.png) · [narrow](actions/contrast-narrow-busy.png) |
+| Voice and Music selected | [wide](actions/dark-wide-multiple.png) · [narrow](actions/dark-narrow-multiple.png) | [wide](actions/light-wide-multiple.png) · [narrow](actions/light-narrow-multiple.png) | [wide](actions/contrast-wide-multiple.png) · [narrow](actions/contrast-narrow-multiple.png) |
+| Vertical navigation with Stop focused | [wide](actions/dark-wide-vertical.png) · [narrow](actions/dark-narrow-vertical.png) | [wide](actions/light-wide-vertical.png) · [narrow](actions/light-narrow-vertical.png) | [wide](actions/contrast-wide-vertical.png) · [narrow](actions/contrast-narrow-vertical.png) |
+
+## Notifications
+
+[Status → Notifications](../toast.md#gallery-verification) in private Xvfb windows. Each pair shows 820 × 486 and 480 × 470. The gallery uses simulated local actions.
+
+| State | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- |
+| Save mix with two waiting | [wide](toasts/dark-wide-queue.png) · [narrow](toasts/dark-narrow-queue.png) | [wide](toasts/light-wide-queue.png) · [narrow](toasts/light-narrow-queue.png) | [wide](toasts/contrast-wide-queue.png) · [narrow](toasts/contrast-narrow-queue.png) |
+| Remove with Undo | [wide](toasts/dark-wide-action.png) · [narrow](toasts/dark-narrow-action.png) | [wide](toasts/light-wide-action.png) · [narrow](toasts/light-narrow-action.png) | [wide](toasts/contrast-wide-action.png) · [narrow](toasts/contrast-narrow-action.png) |
+| Sync error with Retry focused | [wide](toasts/dark-wide-error.png) · [narrow](toasts/dark-narrow-error.png) | [wide](toasts/light-wide-error.png) · [narrow](toasts/light-narrow-error.png) | [wide](toasts/contrast-wide-error.png) · [narrow](toasts/contrast-narrow-error.png) |
+
+## Hover surfaces and side panels
+
+The [gallery exercise](../surfaces.md) opens **Button → Surfaces** in private Xvfb windows. Each cell links to the same control at 820 × 486 and 480 × 470. The activity drawer has two captured heights.
+
+| Control | Dark regular | Light compact | High contrast regular |
+| --- | --- | --- | --- |
+| Tooltip | [wide](surfaces/dark-wide-tooltip.png) · [narrow](surfaces/dark-narrow-tooltip.png) | [wide](surfaces/light-wide-tooltip.png) · [narrow](surfaces/light-narrow-tooltip.png) | [wide](surfaces/contrast-wide-tooltip.png) · [narrow](surfaces/contrast-narrow-tooltip.png) |
+| Hover Card | [wide](surfaces/dark-wide-card.png) · [narrow](surfaces/dark-narrow-card.png) | [wide](surfaces/light-wide-card.png) · [narrow](surfaces/light-narrow-card.png) | [wide](surfaces/contrast-wide-card.png) · [narrow](surfaces/contrast-narrow-card.png) |
+| Sheet | [wide](surfaces/dark-wide-sheet.png) · [narrow](surfaces/dark-narrow-sheet.png) | [wide](surfaces/light-wide-sheet.png) · [narrow](surfaces/light-narrow-sheet.png) | [wide](surfaces/contrast-wide-sheet.png) · [narrow](surfaces/contrast-narrow-sheet.png) |
+| Drawer | [wide](surfaces/dark-wide-drawer.png) · [narrow](surfaces/dark-narrow-drawer.png) | [wide](surfaces/light-wide-drawer.png) · [narrow](surfaces/light-narrow-drawer.png) | [wide](surfaces/contrast-wide-drawer.png) · [narrow](surfaces/contrast-narrow-drawer.png) |
+| Expanded drawer | [wide](surfaces/dark-wide-expanded.png) · [narrow](surfaces/dark-narrow-expanded.png) | [wide](surfaces/light-wide-expanded.png) · [narrow](surfaces/light-narrow-expanded.png) | [wide](surfaces/contrast-wide-expanded.png) · [narrow](surfaces/contrast-narrow-expanded.png) |
+
+## Blood 0.0.25
+
+The [migration check](../consumer.md#current-blood-0025-workspace) captured the release gallery on private Xvfb at 820 × 486, 96 dpi and 1× scale. The status bar shows the selected toolchain.
+
+| Dark | Light |
+| --- | --- |
+| ![Dark appearance settings](blood-0.0.25/gallery.png) | ![Light appearance settings](blood-0.0.25/gallery-light.png) |
+
 ## Alert Dialog
 
 [Confirmation and recovery](../alert-dialog.md#private-gallery) in private Xvfb windows at 96 dpi and 1×. Wide windows measure 820 × 486 and narrow windows measure 480 × 470. The baseline had only the ordinary confirmation. All operations in these examples use simulated data.
@@ -388,3 +460,73 @@ See the [combined session](../sessions.md), the [native keyboard focus compariso
 | Cancel receives initial focus. Start test requires explicit activation. | [![Dark warning](dark-warning.png)](dark-warning.png) | [![Light warning](light-warning.png)](light-warning.png) |
 
 These historical screenshots show the expanded `select` list. Input Overlay used the related `picker` with Previous and Next at the time. Both preserve full device names. See the [consumer audit](../consumer.md#component-migration-map).
+
+## Content layout
+
+The [private mix queue checks](../content.md) cover the selected queue item and the empty state after removal. Each cell links to the two captures for that configuration.
+
+| Theme | Density | 820 × 486 | 480 × 470 |
+| --- | --- | --- | --- |
+| Dark | Regular | [Queue](content/dark-wide-regular-queue.png) · [Empty](content/dark-wide-regular-empty.png) | [Queue](content/dark-narrow-regular-queue.png) · [Empty](content/dark-narrow-regular-empty.png) |
+| Dark | Compact | [Queue](content/dark-wide-compact-queue.png) · [Empty](content/dark-wide-compact-empty.png) | [Queue](content/dark-narrow-compact-queue.png) · [Empty](content/dark-narrow-compact-empty.png) |
+| Light | Regular | [Queue](content/light-wide-regular-queue.png) · [Empty](content/light-wide-regular-empty.png) | [Queue](content/light-narrow-regular-queue.png) · [Empty](content/light-narrow-regular-empty.png) |
+| Light | Compact | [Queue](content/light-wide-compact-queue.png) · [Empty](content/light-wide-compact-empty.png) | [Queue](content/light-narrow-compact-queue.png) · [Empty](content/light-narrow-compact-empty.png) |
+| Contrast | Regular | [Queue](content/contrast-wide-regular-queue.png) · [Empty](content/contrast-wide-regular-empty.png) | [Queue](content/contrast-narrow-regular-queue.png) · [Empty](content/contrast-narrow-regular-empty.png) |
+| Contrast | Compact | [Queue](content/contrast-wide-compact-queue.png) · [Empty](content/contrast-wide-compact-empty.png) | [Queue](content/contrast-narrow-compact-queue.png) · [Empty](content/contrast-narrow-compact-empty.png) |
+
+## Feedback and loading
+
+The [private sample import checks](../loading.md) capture scanning with motion enabled, then a known count, an inline error and completion with reduced motion.
+
+| Theme | Density | Size | Scan | Files | Error | Complete |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Scan](loading/dark-wide-regular-scan.png) | [Files](loading/dark-wide-regular-files.png) | [Error](loading/dark-wide-regular-error.png) | [Complete](loading/dark-wide-regular-complete.png) |
+| Dark | Regular | 480 × 470 | [Scan](loading/dark-narrow-regular-scan.png) | [Files](loading/dark-narrow-regular-files.png) | [Error](loading/dark-narrow-regular-error.png) | [Complete](loading/dark-narrow-regular-complete.png) |
+| Dark | Compact | 820 × 486 | [Scan](loading/dark-wide-compact-scan.png) | [Files](loading/dark-wide-compact-files.png) | [Error](loading/dark-wide-compact-error.png) | [Complete](loading/dark-wide-compact-complete.png) |
+| Dark | Compact | 480 × 470 | [Scan](loading/dark-narrow-compact-scan.png) | [Files](loading/dark-narrow-compact-files.png) | [Error](loading/dark-narrow-compact-error.png) | [Complete](loading/dark-narrow-compact-complete.png) |
+| Light | Regular | 820 × 486 | [Scan](loading/light-wide-regular-scan.png) | [Files](loading/light-wide-regular-files.png) | [Error](loading/light-wide-regular-error.png) | [Complete](loading/light-wide-regular-complete.png) |
+| Light | Regular | 480 × 470 | [Scan](loading/light-narrow-regular-scan.png) | [Files](loading/light-narrow-regular-files.png) | [Error](loading/light-narrow-regular-error.png) | [Complete](loading/light-narrow-regular-complete.png) |
+| Light | Compact | 820 × 486 | [Scan](loading/light-wide-compact-scan.png) | [Files](loading/light-wide-compact-files.png) | [Error](loading/light-wide-compact-error.png) | [Complete](loading/light-wide-compact-complete.png) |
+| Light | Compact | 480 × 470 | [Scan](loading/light-narrow-compact-scan.png) | [Files](loading/light-narrow-compact-files.png) | [Error](loading/light-narrow-compact-error.png) | [Complete](loading/light-narrow-compact-complete.png) |
+| Contrast | Regular | 820 × 486 | [Scan](loading/contrast-wide-regular-scan.png) | [Files](loading/contrast-wide-regular-files.png) | [Error](loading/contrast-wide-regular-error.png) | [Complete](loading/contrast-wide-regular-complete.png) |
+| Contrast | Regular | 480 × 470 | [Scan](loading/contrast-narrow-regular-scan.png) | [Files](loading/contrast-narrow-regular-files.png) | [Error](loading/contrast-narrow-regular-error.png) | [Complete](loading/contrast-narrow-regular-complete.png) |
+| Contrast | Compact | 820 × 486 | [Scan](loading/contrast-wide-compact-scan.png) | [Files](loading/contrast-wide-compact-files.png) | [Error](loading/contrast-wide-compact-error.png) | [Complete](loading/contrast-wide-compact-complete.png) |
+| Contrast | Compact | 480 × 470 | [Scan](loading/contrast-narrow-compact-scan.png) | [Files](loading/contrast-narrow-compact-files.png) | [Error](loading/contrast-narrow-compact-error.png) | [Complete](loading/contrast-narrow-compact-complete.png) |
+
+## Labeled inputs
+
+[Private Xvfb checks](../inputs.md#private-checks) of required track validation, the file name group and multiline editing.
+
+| Theme | Density | Size | Initial | Validation | Disabled | Multiline |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Ready](inputs/dark-wide-regular-ready.png) | [Invalid](inputs/dark-wide-regular-invalid.png) | [Disabled](inputs/dark-wide-regular-disabled.png) | [Notes](inputs/dark-wide-regular-notes.png) |
+| Dark | Regular | 480 × 470 | [Ready](inputs/dark-narrow-regular-ready.png) | [Invalid](inputs/dark-narrow-regular-invalid.png) | [Disabled](inputs/dark-narrow-regular-disabled.png) | [Notes](inputs/dark-narrow-regular-notes.png) |
+| Dark | Compact | 820 × 486 | [Ready](inputs/dark-wide-compact-ready.png) | [Invalid](inputs/dark-wide-compact-invalid.png) | [Disabled](inputs/dark-wide-compact-disabled.png) | [Notes](inputs/dark-wide-compact-notes.png) |
+| Dark | Compact | 480 × 470 | [Ready](inputs/dark-narrow-compact-ready.png) | [Invalid](inputs/dark-narrow-compact-invalid.png) | [Disabled](inputs/dark-narrow-compact-disabled.png) | [Notes](inputs/dark-narrow-compact-notes.png) |
+| Light | Regular | 820 × 486 | [Ready](inputs/light-wide-regular-ready.png) | [Invalid](inputs/light-wide-regular-invalid.png) | [Disabled](inputs/light-wide-regular-disabled.png) | [Notes](inputs/light-wide-regular-notes.png) |
+| Light | Regular | 480 × 470 | [Ready](inputs/light-narrow-regular-ready.png) | [Invalid](inputs/light-narrow-regular-invalid.png) | [Disabled](inputs/light-narrow-regular-disabled.png) | [Notes](inputs/light-narrow-regular-notes.png) |
+| Light | Compact | 820 × 486 | [Ready](inputs/light-wide-compact-ready.png) | [Invalid](inputs/light-wide-compact-invalid.png) | [Disabled](inputs/light-wide-compact-disabled.png) | [Notes](inputs/light-wide-compact-notes.png) |
+| Light | Compact | 480 × 470 | [Ready](inputs/light-narrow-compact-ready.png) | [Invalid](inputs/light-narrow-compact-invalid.png) | [Disabled](inputs/light-narrow-compact-disabled.png) | [Notes](inputs/light-narrow-compact-notes.png) |
+| Contrast | Regular | 820 × 486 | [Ready](inputs/contrast-wide-regular-ready.png) | [Invalid](inputs/contrast-wide-regular-invalid.png) | [Disabled](inputs/contrast-wide-regular-disabled.png) | [Notes](inputs/contrast-wide-regular-notes.png) |
+| Contrast | Regular | 480 × 470 | [Ready](inputs/contrast-narrow-regular-ready.png) | [Invalid](inputs/contrast-narrow-regular-invalid.png) | [Disabled](inputs/contrast-narrow-regular-disabled.png) | [Notes](inputs/contrast-narrow-regular-notes.png) |
+| Contrast | Compact | 820 × 486 | [Ready](inputs/contrast-wide-compact-ready.png) | [Invalid](inputs/contrast-wide-compact-invalid.png) | [Disabled](inputs/contrast-wide-compact-disabled.png) | [Notes](inputs/contrast-wide-compact-notes.png) |
+| Contrast | Compact | 480 × 470 | [Ready](inputs/contrast-narrow-compact-ready.png) | [Invalid](inputs/contrast-narrow-compact-invalid.png) | [Disabled](inputs/contrast-narrow-compact-disabled.png) | [Notes](inputs/contrast-narrow-compact-notes.png) |
+
+## Channel form
+
+[Private Xvfb checks](../number.md#private-checks) of the numeric editor, lower limit, invalid submission and locally saved decimal-comma setting.
+
+| Theme | Density | Size | Focus | Minimum | Validation | Saved |
+| --- | --- | --- | --- | --- | --- | --- |
+| Dark | Regular | 820 × 486 | [Ready](number/dark-wide-regular-ready.png) | [Limit](number/dark-wide-regular-limit.png) | [Invalid](number/dark-wide-regular-invalid.png) | [Saved](number/dark-wide-regular-saved.png) |
+| Dark | Regular | 480 × 470 | [Ready](number/dark-narrow-regular-ready.png) | [Limit](number/dark-narrow-regular-limit.png) | [Invalid](number/dark-narrow-regular-invalid.png) | [Saved](number/dark-narrow-regular-saved.png) |
+| Dark | Compact | 820 × 486 | [Ready](number/dark-wide-compact-ready.png) | [Limit](number/dark-wide-compact-limit.png) | [Invalid](number/dark-wide-compact-invalid.png) | [Saved](number/dark-wide-compact-saved.png) |
+| Dark | Compact | 480 × 470 | [Ready](number/dark-narrow-compact-ready.png) | [Limit](number/dark-narrow-compact-limit.png) | [Invalid](number/dark-narrow-compact-invalid.png) | [Saved](number/dark-narrow-compact-saved.png) |
+| Light | Regular | 820 × 486 | [Ready](number/light-wide-regular-ready.png) | [Limit](number/light-wide-regular-limit.png) | [Invalid](number/light-wide-regular-invalid.png) | [Saved](number/light-wide-regular-saved.png) |
+| Light | Regular | 480 × 470 | [Ready](number/light-narrow-regular-ready.png) | [Limit](number/light-narrow-regular-limit.png) | [Invalid](number/light-narrow-regular-invalid.png) | [Saved](number/light-narrow-regular-saved.png) |
+| Light | Compact | 820 × 486 | [Ready](number/light-wide-compact-ready.png) | [Limit](number/light-wide-compact-limit.png) | [Invalid](number/light-wide-compact-invalid.png) | [Saved](number/light-wide-compact-saved.png) |
+| Light | Compact | 480 × 470 | [Ready](number/light-narrow-compact-ready.png) | [Limit](number/light-narrow-compact-limit.png) | [Invalid](number/light-narrow-compact-invalid.png) | [Saved](number/light-narrow-compact-saved.png) |
+| Contrast | Regular | 820 × 486 | [Ready](number/contrast-wide-regular-ready.png) | [Limit](number/contrast-wide-regular-limit.png) | [Invalid](number/contrast-wide-regular-invalid.png) | [Saved](number/contrast-wide-regular-saved.png) |
+| Contrast | Regular | 480 × 470 | [Ready](number/contrast-narrow-regular-ready.png) | [Limit](number/contrast-narrow-regular-limit.png) | [Invalid](number/contrast-narrow-regular-invalid.png) | [Saved](number/contrast-narrow-regular-saved.png) |
+| Contrast | Compact | 820 × 486 | [Ready](number/contrast-wide-compact-ready.png) | [Limit](number/contrast-wide-compact-limit.png) | [Invalid](number/contrast-wide-compact-invalid.png) | [Saved](number/contrast-wide-compact-saved.png) |
+| Contrast | Compact | 480 × 470 | [Ready](number/contrast-narrow-compact-ready.png) | [Limit](number/contrast-narrow-compact-limit.png) | [Invalid](number/contrast-narrow-compact-invalid.png) | [Saved](number/contrast-narrow-compact-saved.png) |

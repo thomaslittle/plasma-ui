@@ -1,0 +1,73 @@
+namespace plasma
+
+/// Recompute in visual order on submit. Values and messages stay with the app.
+@derive(Copy)
+pub struct FormErrors {
+    priv first: ui.Id = ui.Id.none()
+    priv total: u64 = 0
+}
+
+pub fn FormErrors.check(mut errors: FormErrors, target: ui.Id, valid: bool) {
+    if valid { return }
+    if errors.total == 0 { errors.first = target }
+    errors.total += 1
+}
+
+pub fn FormErrors.count(errors: FormErrors) -> u64 { errors.total }
+
+@derive(Copy, Eq)
+pub struct Submission {
+    priv owner: ui.Id
+    priv revision: u64
+}
+
+@derive(Copy, Eq)
+pub enum FormPhase { Editing, Invalid, Pending, Saved, Failed }
+
+/// Keep a form per live submission owner. Reset invalidates outstanding replies.
+@derive(Copy)
+pub struct Form {
+    priv phase: FormPhase = .Editing
+    priv revision: u64 = 0
+    priv pending: Option<Submission> = .None
+}
+
+pub fn Form.phase(f: Form) -> FormPhase { f.phase }
+
+pub fn Form.edit(mut f: Form) -> bool {
+    if f.pending is .Some(_) { return false }
+    f.phase = .Editing
+    true
+}
+
+pub fn Form.submit<Msg>(mut f: Form, owner: ui.Id, errors: FormErrors, mut cmds: ui.Cmds<Msg>) -> Option<Submission> {
+    if owner.is_none() || f.pending is .Some(_) || f.revision == 0xffffffffffffffffu64 { return .None }
+    if errors.total > 0 {
+        f.phase = .Invalid
+        if !errors.first.is_none() { cmds.focus(errors.first) }
+        return .None
+    }
+    f.revision += 1
+    let ticket = Submission { owner,revision: f.revision }
+    f.pending = .Some(ticket)
+    f.phase = .Pending
+    .Some(ticket)
+}
+
+/// Pass the field to focus for a server error or none for a form-wide error.
+pub fn Form.finish<Msg>(mut f: Form, ticket: Submission, success: bool, target: ui.Id, mut cmds: ui.Cmds<Msg>) -> bool {
+    if f.pending != .Some(ticket) { return false }
+    f.pending = .None
+    f.phase = if success { .Saved } else { .Failed }
+    if !success && !target.is_none() { cmds.focus(target) }
+    true
+}
+
+pub fn Form.reset<Msg>(mut f: Form, first: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    f.pending = .None
+    f.phase = .Editing
+    if !first.is_none() { cmds.focus(first) }
+}
+
+pub fn Form.new() -> Form { Form {} }
+pub fn FormErrors.new() -> FormErrors { FormErrors {} }

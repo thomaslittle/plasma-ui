@@ -1,0 +1,41 @@
+namespace plasma
+
+/// A missing length fills the long axis. Fixed dimensions are logical points.
+@derive(Copy)
+pub struct SeparatorSpec {
+    axis: Axis = .Horizontal
+    length: Option<f32> = .None
+    thickness: f32 = 1.0
+}
+
+// Blood 0.0.25 reserves extra 1 through 11. Hosts may specialize the named
+// graphic by matching one of these marks on the same declaration node.
+pub const MARK_SEPARATOR_HORIZONTAL: u8 = 240u8
+pub const MARK_SEPARATOR_VERTICAL: u8 = 241u8
+
+priv fn separator_extent(n: f32) -> bool {
+    std.f32.is_finite(n) && n > 0.0 && n <= ui.MAX_LAYOUT_F32
+}
+
+/// A blank label makes the line decorative. Neither form handles input.
+pub fn separator<Msg>(mut v: ui.View<Msg>, key: str, spec: SeparatorSpec, p: Palette, label: str = "") {
+    if !separator_extent(spec.thickness) { return }
+    let length: ui.Sizing = .Fill
+    if spec.length is .Some(n) {
+        if !separator_extent(n) { return }
+        length = .Fixed(n)
+    }
+    let vertical = spec.axis is .Vertical
+    let thickness: ui.Sizing = .Fixed(spec.thickness)
+    let w = if vertical { thickness } else { length }
+    let h = if vertical { length } else { thickness }
+    let style = v.style(ui.Style { bg: .Some(ink(p.border)) })
+    let node = v.node_count().to_u32()
+    v.rect(key,ui.Box { w,h,style })
+    if label.trim_view().len() == 0 { v.decorative(); return }
+    v.describe_image(label)
+    let extra = if vertical { MARK_SEPARATOR_VERTICAL } else { MARK_SEPARATOR_HORIZONTAL }
+    ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+        node,extra,flags: 0u8,value_at: 0u32,value_len: 0u32
+    })
+}

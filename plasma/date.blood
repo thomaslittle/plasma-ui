@@ -51,12 +51,16 @@ priv fn set_day(mut f: DateFields, d: CalendarDay) {
 
 pub fn DateFields.edit(mut f: DateFields, move e: DateEdit) {
     match move e {
-        .Text(part,value) => match part {
-            .Day => f.day = move value
-            .Month => f.month = move value
-            .Year => f.year = move value
-            .Hour => f.hour = move value
-            .Minute => f.minute = move value
+        .Text(part,value) => {
+            match part {
+                .Day => f.day = move value
+                .Month => f.month = move value
+                .Year => f.year = move value
+                .Hour => f.hour = move value
+                .Minute => f.minute = move value
+            }
+            // The calendar reopens here even if the next edit leaves an incomplete draft.
+            if f.date() is .Some(d) { f.grid.cursor = d }
         }
         .Toggle => {
             f.open = !f.open

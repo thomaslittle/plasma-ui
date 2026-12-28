@@ -1,0 +1,136 @@
+namespace gallery
+
+priv fn texture(raw: u32) -> plasma.ImageSource {
+    plasma.ImageSource { id: ui.ImageId { raw },width: 120.0,height: 60.0 }
+}
+
+test "image cache promotes hits and returns precisely the handle to retire" {
+    let cache = plasma.ImageCache.new()
+    for i in 1..5u64 {
+        assert cache.put(i,texture(i.to_u32())) is .Some(h) && h.is_none()
+    }
+    assert cache.len() == 4
+    assert cache.get(1) is .Some(src) && src.id.raw == 1
+    assert cache.put(2,texture(0)) is .None
+    assert cache.put(5,texture(3)) is .None
+    assert cache.put(5,texture(5)) is .Some(old) && old.raw == 2
+    assert cache.get(2) is .None
+    assert cache.put(4,texture(4)) is .Some(same) && same.is_none()
+    assert cache.put(4,texture(6)) is .Some(replaced) && replaced.raw == 4
+    for raw in [6u32,5,1,3] { assert cache.pop() is .Some(id) && id.raw == raw }
+    assert cache.pop() is .None && cache.len() == 0
+}
+
+priv fn image_fixture(img: plasma.Image, mut v: ui.View<u64>) {
+    v.col("host",ui.Box.fill()) { mut v =>
+        img.render(mut v,"art","Album cover",plasma.Palette {})
+        img.render(mut v,"decorative","",plasma.Palette {})
+    }
+}
+
+test "image fit preserves aspect, clips both axes and keeps one semantic frame through loading and failure" {
+    let img = plasma.Image { source: texture(7) }
+    assert img.frame() is .Some(a) && a.w == 120.0 && a.h == 60.0
+    img.width = 80.0
+    assert img.frame() is .Some(b) && b.h == 40.0
+    img.height = 80.0
+    let w = ui.Scene.new<u64>(200.0,160.0)
+    let sh = ui.FakeShell {}
+    let art = ui.key("host").child("art")
+    let pixels = art.child("crop").child("pixels")
+    for fit in [plasma.ImageFit.Contain,.Cover,.Stretch] {
+        img.fit = fit
+        w.invalidate()
+        let _ = w.step_with(img,mut sh,ui.OutlineText {},image_fixture)
+        let r = w.rect_of(pixels) ?? ui.Rect.zero()
+        let frame = w.rect_of(art) ?? ui.Rect.zero()
+        assert frame.w == 80.0 && frame.h == 80.0
+        assert w.a11y.speak(art) == "Album cover, image"
+        assert w.a11y.node(pixels) is .None && w.a11y.node(ui.key("host").child("decorative")) is .None
+        if fit is .Contain { assert r.w == 80.0 && r.h == 40.0 && r.y == 20.0 }
+        if fit is .Cover { assert r.w == 160.0 && r.h == 80.0 && r.x == -40.0 }
+        if fit is .Stretch { assert r.w == 80.0 && r.h == 80.0 }
+    }
+    img.source = plasma.ImageSource {}
+    for state in [plasma.ImageState.Loading,.Failed,.Ready] {
+        img.state = state
+        w.invalidate()
+        let _ = w.step_with(img,mut sh,ui.OutlineText {},image_fixture)
+        assert w.slab.v.decl.images.len() == 0
+        assert w.rect_of(pixels) is .None
+        assert w.a11y.node(art.child("placeholder").child("status")) is .None
+        if state is .Loading { assert w.a11y.speak(art) == "Album cover, image, Loading" }
+        else { assert w.a11y.speak(art) == "Album cover, image, Unavailable" }
+    }
+    img.width = std.f32.NAN
+    assert img.frame() is .None
+}
+
+test "media controls skip passive graphics, activate the arrow and restore focus" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            for width in [480.0f32,820.0f32] {
+                let s = State { page: 9,theme,compact }
+                s.artwork.cover = texture(7)
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: media_link() },draw,on)
+                action_step(mut w,s)
+                let root = body_id(9)
+                let sleeve = root.child("sleeve")
+                let arrow = root.child("signal").child("direction").child("control")
+                assert w.focused() == root.child("heading").child("fit")
+                assert w.a11y.node(sleeve.child("source")) is .Some(n) && n.role is .Label
+                assert w.a11y.node(root.child("track").child("music")) is .None
+                action_key(mut w,mut s,.Space)
+                assert s.media.contain
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Enter)
+                assert s.media.state is .Loading
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Space)
+                assert s.media.expanded
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == arrow && w.a11y.speak(arrow) == "Reverse signal, button"
+                let r = w.rect_of(arrow) ?? ui.Rect.zero()
+                assert r.w >= 24.0 && r.bottom() <= 449.0 && r.right() <= width
+                action_key(mut w,mut s,.Space)
+                assert s.media.reverse
+                ui.dispatch_with(mut w,mut s,.Media(.Back),draw,on)
+                action_step(mut w,s)
+                assert !s.media.active && w.focused() == media_link()
+            }
+        }
+    }
+}
+
+test "portrait cover crops equally at both ends with the original frame still visible" {
+    let img = plasma.Image { source: plasma.ImageSource { id: ui.ImageId { raw: 7 },width: 60.0,height: 120.0 },
+        width: 80.0,height: 80.0,fit: .Cover }
+    let w = ui.Scene.new<u64>(200.0,160.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(img,mut sh,ui.OutlineText {},image_fixture)
+    let r = w.rect_of(ui.key("host").child("art").child("crop").child("pixels")) ?? ui.Rect.zero()
+    assert r.w == 80.0 && r.h == 160.0 && r.y == -40.0
+    img.width = 0.0
+    assert img.frame() is .Some(size) && size.w == 40.0 && size.h == 80.0
+}
+
+test "media with textures and expanded contributors reuses warm storage" {
+    let s = State { page: 9,media: MediaDemo { active: true } }
+    s.artwork.cover = texture(1)
+    s.artwork.artist = ui.ImageId { raw: 2 }
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    for _ in 0..20u64 {
+        s.media.expanded = !s.media.expanded
+        w.invalidate()
+        action_step(mut w,s)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        s.media.expanded = !s.media.expanded
+        w.invalidate()
+        action_step(mut w,s)
+    }
+    assert std.perf.heap_allocs() == before
+}

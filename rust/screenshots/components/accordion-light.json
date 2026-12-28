@@ -1,0 +1,117 @@
+[
+  {
+    "role": "TextRun",
+    "value": "accordion"
+  },
+  {
+    "role": "TextInput",
+    "on_action": [
+      "Focus",
+      "SetValue"
+    ],
+    "label": "Filter components",
+    "value": "accordion",
+    "placeholder": "Filter components"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Accordion"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Dark",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Light",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Contrast",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Compact",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Allow multiple open",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Keyboard",
+    "expanded": false
+  },
+  {
+    "role": "Button",
+    "label": "Controller disconnected",
+    "expanded": false
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Mouse",
+    "expanded": true
+  },
+  {
+    "role": "Group",
+    "label": "Mouse"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Microphone",
+    "expanded": false
+  },
+  {
+    "role": "Group",
+    "label": "Input sources"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Copy code"
+  }
+]

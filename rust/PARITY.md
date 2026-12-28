@@ -28,6 +28,12 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 
 **Measured 2026-12-27** · [Dialogs and horizontal tabs](README.md#batch-9--dialogs-and-horizontal-tabs) moved Rust from 13 complete, 40 partial, 100 missing to 15 complete, 39 partial, 99 missing. Both dialogs graduated. Tabs entered partial.
 
+**Measured 2026-12-27** · [Tabs and previews](README.md#batch-10--tabs-and-previews) moved Rust from 15 complete, 39 partial, 99 missing to 15 complete, 40 partial, 98 missing. Hover Card entered partial. No graduation.
+
+**Measured 2026-12-27** · [Component gallery](README.md#batch-11--component-gallery) moved Rust from 15 complete, 40 partial, 98 missing to 15 complete, 50 partial, 88 missing. Ten new partials, zero graduations.
+
+**Measured 2026-12-27** · [Hover surfaces and panels](README.md#batch-12--hover-surfaces-and-panels) moved Rust from 15 complete, 50 partial, 88 missing to 18 complete, 53 partial, 82 missing. Tooltip and Hover Card graduated. Sheet entered at HAVE. Five rows entered at PARTIAL.
+
 | Milestone | Capability | Rust | Evidence and remaining work |
 |---|---|---|---|
 | 1.1 | Focus Trap | PARTIAL | [Kit trap and return](screenshots/layers/dark-back.png) in two modal depths, including a single target. Verify inline trap, reader isolation and disabled changes. |
@@ -56,14 +62,14 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 | 2.2 | Popover | HAVE | [Controlled modal and nonmodal API](plasma/src/popup/managed/popover.rs), [gallery](gallery/src/columns.rs), [native comparison](visual/columns.py), [scene](screenshots/columns/nodes.json) and [costs](screenshots/columns/evidence.txt). |
 | 2.3 | Dialog | HAVE | [Bounded body](screenshots/modals/back.png), header, dismissal, focus wrap and [scene](screenshots/modals/back.json). [Measurements](screenshots/modals/evidence.txt). |
 | 2.3 | Alert Dialog | HAVE | [Cancel first](screenshots/modals/light-alert.png), disabled, busy, [failure](screenshots/modals/failed.json), retry and stale tickets. [Measurements](screenshots/modals/evidence.txt). |
-| 2.4 | Tooltip | PARTIAL | [Hover and focus description](gallery/src/batch.rs). Verify timing, collision and reader behavior. |
-| 2.4 | Hover Card | MISSING | — |
-| 2.4 | Sheet | MISSING | — |
-| 2.4 | Drawer | MISSING | — |
+| 2.4 | Tooltip | HAVE | [Timed hover, focus, Escape latch and trigger description](gallery/src/previews.rs) · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
+| 2.4 | Hover Card | HAVE | [Keyboard entry and return, interactive content and bounded pointer grace](plasma/src/preview.rs) · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
+| 2.4 | Sheet | HAVE | [Logical edges, constrained scrolling and focus trap](plasma/src/sheet.rs) · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
+| 2.4 | Drawer | PARTIAL | [Snaps and drag](plasma/src/drawer.rs) pass. Extract the modal renderer from the gallery and verify capture loss. · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
 | 2.5 | Toast queue | MISSING | — |
 | 2.5 | Toast | MISSING | — |
 | 3.1 | Button | PARTIAL | [Five variants and disabled click](screenshots/parity/dark.png). [Focus and Enter](screenshots/rows/delete-focus.png) checked on Delete. Verify hover, intrinsic widths and focus return. |
-| 3.1 | Button Group | MISSING | — |
+| 3.1 | Button Group | PARTIAL | [Gallery](screenshots/components/buttons-active.png) · Test RTL, focus recovery and mixed widths. |
 | 3.1 | Toggle | HAVE | [Pressed and disabled variants](README.md#batch-4--dismissal-and-selection), [native actions and scene](screenshots/audit/batch4.txt) and [paired rendering](screenshots/glyphs/light-pin.png). |
 | 3.1 | Toggle Group | HAVE | [Required, optional and multiple selection](README.md#batch-5--selection-and-scrolling), [vertical movement](screenshots/gallery/vertical-next.png) and [scene evidence](screenshots/checks/measurements.txt). |
 | 3.2 | Switch | PARTIAL | [Full-row switch](screenshots/rows/dark.png) with [keyboard activation](screenshots/rows/space.png) and disabled skips. Verify wrapping, RTL, speech and focus recovery. |
@@ -75,22 +81,22 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 | 3.3 | Visually Hidden | MISSING | — |
 | 3.3 | Image | MISSING | — |
 | 3.3 | Avatar | MISSING | — |
-| 3.4 | Badge | MISSING | — |
-| 3.4 | Tag | MISSING | — |
-| 3.4 | Kbd | MISSING | — |
+| 3.4 | Badge | PARTIAL | [Gallery](screenshots/components/overflow.png) · Check announcements and contrast. |
+| 3.4 | Tag | PARTIAL | [Gallery](screenshots/components/removed.png) · Verify removal focus with reordered tags. |
+| 3.4 | Kbd | PARTIAL | [Gallery](screenshots/components/kbd-active.png) · Check native Mac and Windows key labels and fonts. |
 | 3.4 | Typography | PARTIAL | Generated scale and body text. Add semantic roles, wrapping and font coverage. |
 | 3.4 | Link | MISSING | — |
 | 3.5 | Separator | HAVE | [Both axes and semantic modes](plasma/src/popup.rs). [Scene roles and costs](screenshots/audit/measurements.txt), [focus, contrast and density](README.md#batch-3-graduation-checks). |
-| 3.5 | Aspect Ratio | MISSING | — |
+| 3.5 | Aspect Ratio | PARTIAL | [Gallery](screenshots/components/ratio-active.png) · Verify scaled and height-constrained hosts. |
 | 3.5 | Card | PARTIAL | Panel surface with composable children. Add headers, actions and density cases. |
-| 3.5 | Group Box | MISSING | — |
-| 3.5 | Description List | MISSING | — |
-| 3.5 | Item | MISSING | — |
-| 3.5 | Empty | MISSING | — |
+| 3.5 | Group Box | PARTIAL | [Gallery](screenshots/components/group-active.png) · Check reader announcements and compact boundaries. |
+| 3.5 | Description List | PARTIAL | [Gallery](screenshots/components/details-active.png) · Exercise long values, compact wrapping and RTL. |
+| 3.5 | Item | PARTIAL | [Selectable content and sibling actions](gallery/src/content.rs) await a Blood fixture. · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
+| 3.5 | Empty | PARTIAL | [Create and remove a profile](gallery/src/content.rs) awaits a Blood fixture. · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
 | 3.6 | Alert | PARTIAL | [Inline notices](screenshots/glyphs/light.png) share Blood tone fills. Check announcements, actions and dismissal. |
-| 3.6 | Progress | MISSING | — |
-| 3.6 | Spinner | MISSING | — |
-| 3.6 | Skeleton | MISSING | — |
+| 3.6 | Progress | PARTIAL | [Gallery](screenshots/components/progress-active.png) · Check busy announcements and contrast. |
+| 3.6 | Spinner | PARTIAL | [Busy status and motion preference](gallery/src/loading.rs) await a Blood fixture and animation profiling. · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
+| 3.6 | Skeleton | PARTIAL | [Loading group and resolved content](gallery/src/loading.rs) await a Blood fixture and animation profiling. · [Native checks](README.md#batch-12--hover-surfaces-and-panels) |
 | 3.6 | Shimmer | MISSING | — |
 | 4.1 | Field | PARTIAL | [Help and error presentation](plasma/src/forms.rs) with a combined editor name. Native description links, localization and required state remain open. |
 | 4.1 | Label | PARTIAL | Visible label. Add explicit association and activation. |
@@ -116,9 +122,9 @@ Use the same [scoring rule and reference families](../docs/PARITY.md#scoring-rul
 | 5.1 | Virtual List | HAVE | [Uniform custom rows, selection and reveal](plasma/src/scrolling.rs), [shrink to three](screenshots/components/records-dark-short.png), [accessible counts and costs](screenshots/components/scene.txt). |
 | 5.1 | List | PARTIAL | [Stable keys, groups and prefix search](plasma/src/choices.rs). Check live removal and focus restoration. |
 | 5.2 | Drag and drop | MISSING | — |
-| 5.2 | Collapsible | MISSING | — |
-| 5.2 | Accordion | MISSING | — |
-| 5.2 | Tabs | PARTIAL | [Horizontal tabs](screenshots/gallery/tabs-devices.png) select on click, arrows, Home and End. Add roles, panel links, roving focus, manual and vertical modes. |
+| 5.2 | Collapsible | PARTIAL | [Gallery](screenshots/components/collapse-active.png) · Test focus recovery when the host collapses focused content. |
+| 5.2 | Accordion | PARTIAL | [Gallery](screenshots/components/next-section.png) · Check multi-open focus restoration and reader behavior. |
+| 5.2 | Tabs | PARTIAL | [Paired tabs](screenshots/tabs/tabs-end.png) with [manual, vertical and RTL options](plasma/src/segments.rs), named panel and a single selected Tab stop. Explicit accessibility links between tab and panel and native RTL checks remain open. |
 | 5.2 | Toolbar | MISSING | — |
 | 5.3 | Menu | PARTIAL | [Per-level typeahead and scroll](plasma/src/menu.rs), [Home and End](screenshots/gallery/recent-end.png). Test dynamic replacement, hover intent and deeper stacks. |
 | 5.3 | Dropdown Menu | PARTIAL | [Scale-aware committed anchor](gallery/src/batch.rs). Check live removal during drag, scrolling during relayout and trigger return after inventory changes. |

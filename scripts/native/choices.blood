@@ -1,0 +1,46 @@
+namespace gallery
+
+// Dispatch real application messages, apply focus commands and commit the
+// scene offscreen. This excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..3u64 {
+            let s = State { page: 2, choices: ChoiceDemo { active: variant != 0, rtl: variant == 2 } }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let order = output_order()
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let msg: Msg = if variant == 0 {
+                    Msg.CheckAll
+                } else {
+                    match i%6 {
+                        0 | 3 => Msg.Choices(.Monitor)
+                        1 | 4 => Msg.Choices(.All)
+                        2 => Msg.Choices(.Output(.Activate(order[2].id)))
+                        _ => Msg.Choices(.Output(.Activate(order[0].id)))
+                    }
+                }
+                ui.dispatch_with(mut w,mut s,move msg,draw,on)
+                if w.step_with(s,mut sh,ui.OutlineText {},draw) is .Idle { return 2 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let path = match variant { 0 => "checkbox", 1 => "ltr", _ => "rtl" }
+            std.sys.Stdio.eprintln("path=${path} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+            if variant != 0 && (s.choices.mono || !s.choices.monitor || s.choices.music) { return 3 }
+            if calls != 0 || size != 0 { return 1 }
+        }
+    }
+    0
+}

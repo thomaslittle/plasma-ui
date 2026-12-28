@@ -1,0 +1,46 @@
+namespace plasma
+
+/// Keep adornments short. The editor fills the space left after the
+/// prefix, suffix, icon and optional named action.
+pub struct InputGroup {
+    prefix: str = ""
+    suffix: str = ""
+    glyph: Option<Glyph> = .None
+    action: str = ""
+    symbol: str = "…"
+    action_disabled: bool = false
+    editor: InputSpec = InputSpec {}
+}
+
+pub fn input_group_action_id(root: ui.Id) -> ui.Id { button_id(root.child("action")) }
+
+/// The group and editor use the same width contract as input_with_clear.
+/// A read-only editor can still have a separate action such as Copy.
+@inline
+pub fn InputGroup.render<Msg>(group: InputGroup, mut v: ui.View<Msg>, key: str, label: str, field: ui.TextField,
+    p: Palette, send: |move ui.FieldChange| -> Msg, move action: Msg) {
+    let spec = group.editor
+    let m = p.metrics()
+    let color = if spec.disabled { p.disabled_ink() } else { p.muted }
+    let edge = if spec.invalid { p.error } else if spec.disabled { p.outline } else { p.field_edge }
+    let frame = v.style(ui.Style { bg: .Some(ink(p.control)),radius: p.tokens.corners.control,
+        border: .Some(ink(edge)),border_w: p.tokens.interaction.stroke })
+    let root = v.open_row(key,ui.Box { w: spec.width,gap: m.stack,align: .Center,
+        pad: ui.Insets.xy(m.gap,3.0),style: frame })
+    defer v.end(move root)
+    if group.glyph is .Some(glyph) {
+        let icon = Icon { glyph,color: .Some(color) }
+        icon.decorative(mut v,"icon",p)
+    }
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,color)
+    if group.prefix.len > 0 { v.text("prefix",group.prefix,text) }
+    let inner = spec
+    inner.width = .Fill
+    inner.joined = true
+    input(mut v,"input",label,field,inner,p,send)
+    if group.suffix.len > 0 { v.text("suffix",group.suffix,text) }
+    if group.action.trim_view().len() > 0 {
+        let button = Button { kind: .Quiet,disabled: spec.disabled || group.action_disabled,size: spec.size }
+        button.icon(mut v,"action",group.action,if group.symbol.len == 0 { "…" } else { group.symbol },p,move action)
+    }
+}

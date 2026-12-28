@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export out
+out=$(mktemp -d)
+echo "Private gallery captures in $out"
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+cargo build --features scene-audit --offline --locked -p plasma-gallery -j1
+trap "cargo build --offline --locked -p plasma-gallery -j1" EXIT
+python3 visual/components.py "$out"
+'

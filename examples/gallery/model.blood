@@ -7,10 +7,20 @@ pub const FOCUS: u64 = 11
 pub const OVERLAY: u64 = 10
 
 pub enum Msg {
-    Table(plasma.TableEvent),
+    Surface(SurfaceEvent),
+    Actions(ActionEvent),
+    Choices(ChoiceEvent),
+    Inputs(InputsEvent),
+    Loading(LoadingEvent),
+    Media(MediaEvent),
+    Content(ContentEvent),
+    Labels(LabelEvent),
+    Notify(NotifyEvent),
     ShortcutQuery(plasma.FocusScope,str), PickerCode(u64),
     Tabs(plasma.NavEvent), TabsActivation,
+    Table(plasma.TableEvent),
     Menus(MenusEvent),
+    Commands(CommandsEvent),
     Calendar(plasma.CalendarEvent), DateInput(plasma.DateEdit), Rename(plasma.EditRequest),
     Motion, MotionMode(u64), Outro,
     Typography, TextSize(u64), TextWrap,
@@ -38,6 +48,16 @@ pub fn SourceSettings.issue(s: SourceSettings) -> str {
 }
 
 pub struct State {
+    content: ContentDemo = ContentDemo {}
+    labels: LabelDemo = LabelDemo {}
+    inputs: InputsDemo = InputsDemo {}
+    loading: LoadingDemo = LoadingDemo {}
+    media: MediaDemo = MediaDemo {}
+    artwork: Artwork = Artwork {}
+    choices: ChoiceDemo = ChoiceDemo {}
+    actions: ActionDemo = ActionDemo {}
+    notifications: Notifications = Notifications {}
+    surfaces: Surfaces = Surfaces {}
     cursor: plasma.TableCursor = plasma.TableCursor {}
     job_sort: plasma.TableSort = plasma.TableSort { column: 0 }
     job: Option<u64> = .None
@@ -68,6 +88,7 @@ pub struct State {
     value: str = "linux-gaming"
     clicks: u64 = 0
     menus: MenusDemo = MenusDemo {}
+    commands: CommandsDemo = CommandsDemo {}
     checked: bool = true
     ignored: bool = false
     profile: u64 = 0
@@ -115,8 +136,11 @@ pub fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
         if s.alert.phase() is .Failed { return (.Validation,FAILED) }
         if s.root.depth() == 0 && s.decision == 4 { return (.Status,"Sample history cleared.") }
     }
+    if s.inputs.active { return s.inputs.feedback() }
+    if s.loading.active { return s.loading.feedback() }
+    if s.notifications.active { return s.notifications.feedback() }
     if s.page == KEYBOARD { return (.Status,s.keys.file.status()) }
-    if s.page == 6 { return (.Status,s.connection()) }
+    if s.page == 6 && !s.labels.active { return (.Status,s.connection()) }
     if s.page == 5 && s.value.trim().len == 0 { return (.Validation,REQUIRED_NAME) }
     if s.page == OVERLAY && s.configuring { return (.Validation,s.draft.issue()) }
     (.Status,"")
@@ -147,14 +171,23 @@ priv fn stop(mut s: State) {
 pub fn State.update(mut s: State, move msg: Msg) {
     if !s.root.attached() || s.root.depth() > 0 { return }
     match move msg {
-        .Tabs(_) => ()
-        .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
-        .DateInput(_) | .Rename(_) | .Calendar(_) | .Table(_) | .ShortcutQuery(_,_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
         .Menus(_) => () // Opening and closing change focus. See on.
+        .DateInput(_) | .Rename(_) | .Calendar(_) | .Tabs(_) | .Table(_) | .ShortcutQuery(_,_) | .Inputs(_) | .Loading(_) | .Content(_) | .Labels(_) | .Media(_) | .Choices(_) | .Actions(_) | .Notify(_) | .Surface(_) | .Keys(_) | .Manage(_,_) | .Trap(_) => () // Focus changes also require Cmds. See on.
+        .TabsActivation => if s.page == 3 { s.sections.automatic = !s.sections.automatic }
+        .Commands(_) => () // Opening and closing change focus. See on.
         .Gain(i,n) => if s.page == SLIDER && i < 3 { s.mixer.gain[i] = n }
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
         .Page(i) => if i <= SLIDER {
+            s.content = ContentDemo {}
+            s.labels = LabelDemo {}
+            s.inputs = InputsDemo {}
+            s.loading = LoadingDemo {}
+            s.media = MediaDemo {}
+            s.choices = ChoiceDemo {}
+            s.actions = ActionDemo {}
+            s.surfaces = Surfaces {}
+            s.notifications.reset(false)
             s.keys.file.drag.cancel()
             s.focus.inline = plasma.FocusTrap.new()
             s.focus.view = PopoverDemo {}
@@ -163,6 +196,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
             forget_tip(mut s.root)
             s.menus = MenusDemo {}
             if i != OVERLAY { stop(mut s); s.configuring = false }
+            s.commands = CommandsDemo {}
             s.choosing = false
             if i != 4 { s.motion = MotionDemo {} }
             if i != 5 { s.typography.open = false }
@@ -264,25 +298,30 @@ pub fn State.update(mut s: State, move msg: Msg) {
                 s.hints = true
                 s.footer = true
             }
-            1 => if s.menus.active { s.menus = MenusDemo { active: true } } else { s.clicks = 0 }
-            2 => { s.checked = true; s.ignored = false }
-            3 => { s.profile = 0; s.sections = TabsDemo {} }
+            1 => {
+                if s.menus.active { s.menus = MenusDemo { active: true } } else { s.clicks = 0 }
+                s.surfaces = Surfaces { active: s.surfaces.active }
+                s.actions = ActionDemo { active: s.actions.active }
+            }
+            2 => if s.choices.active { s.choices = ChoiceDemo { active: true } } else { s.checked = true; s.ignored = false }
+            3 => if s.content.active { s.content = ContentDemo { active: true } } else { s.profile = 0; s.sections = TabsDemo {} }
             4 => if s.motion.active { s.motion = MotionDemo { active: true } } else { s.enabled = true; s.locked = false }
             5 => {
-                if s.typography.open { s.typography.index = 0; s.typography.two = true }
+                if s.inputs.active { s.inputs.open() }
+                else if s.typography.open { s.typography.index = 0; s.typography.two = true }
                 else { s.value = "linux-gaming" }
             }
-            6 => s.phase = 0
+            6 => if s.labels.active { s.labels = LabelDemo { active: true } } else { s.phase = 0; s.notifications.reset(s.notifications.active) }
             7 => {
                 if s.language.active { s.language = LanguageDemo { active: true } }
                 else { s.device = 0; s.picker_code = 0 }
                 s.choosing = false
             }
             8 => s.decision = 0
-            9 => s.sample = 0
+            9 => if s.loading.active { s.loading = LoadingDemo { active: true } } else if s.media.active { s.media = MediaDemo { active: true } } else { s.sample = 0 }
             11 => { forget_tip(mut s.root); s.focus = FocusDemo {} }
             12 => s.management.reset()
-            13 => s.keys = KeyboardDemo {}
+            13 => if s.commands.active { s.commands = CommandsDemo { active: true } } else { s.keys = KeyboardDemo {} }
             14 => s.mixer = Mixer {}
             _ => {
                 stop(mut s)
@@ -320,13 +359,18 @@ pub fn title(page: u64) -> str {
 pub fn State.matches(s: State, i: u64) -> bool {
     if s.query.len == 0 { return true }
     let q = std.text.ascii_lower_str(s.query.trim())
-    (i == 1 && std.text.contains("menu dropdown context submenu split",q)) ||
+    (i == 3 && std.text.contains("content layout separator aspect ratio card group box description list item empty",q)) ||
+    (i == 5 && std.text.contains("inputs label field validation read only required input group textarea notes number gain decimal channel form",q)) ||
+    (i == 9 && std.text.contains("media artwork image icons accessible icon visually hidden avatar group loading feedback progress spinner skeleton shimmer inline alert",q)) ||
+    (i == 2 && std.text.contains("choices radio group standalone switch",q)) ||
+    (i == 6 && std.text.contains("notifications toast queue labels badge count tag kbd keyboard hint chord typography link",q)) ||
+    (i == 1 && std.text.contains("surfaces tooltip hover card sheet drawer actions button group toggle group icon loading menu dropdown context submenu split",q)) ||
     (i == 8 && std.text.contains("alert dialog destructive warning retry busy",q)) ||
     (i == 7 && std.text.contains("layout adaptive container resizing breakpoint",q)) ||
     (i == 4 && std.text.contains("motion transition animation settings row",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
-    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop command palette search actions",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }
 
 pub fn State.preferences(s: State) -> plasma.Theme {

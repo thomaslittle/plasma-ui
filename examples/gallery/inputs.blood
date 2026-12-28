@@ -1,0 +1,138 @@
+namespace gallery
+
+pub enum InputsEvent {
+    Show, Back, OpenChannel, Channel(ChannelEvent), Focus(ui.Id), Name(ui.FieldChange), File(ui.FieldChange),
+    ReadOnly, Disable, Clear, Grow, Shrink
+}
+
+pub struct InputsDemo {
+    channels: Vec<Channel> = Vec.new<Channel>()
+    active: bool = false
+    disabled: bool = false
+    name: ui.TextField = ui.TextField { value: "Studio" }
+    file: ui.TextField = ui.TextField { value: "session" }
+    notes: Vec<plasma.Textarea> = Vec.new<plasma.Textarea>()
+    rows: u64 = 2
+    gesture: plasma.LabelGesture = plasma.LabelGesture.new()
+}
+
+fn inputs_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("inputs")
+}
+
+fn name_id() -> ui.Id { body_id(5).child("source").child("track-name") }
+fn file_id() -> ui.Id { plasma.input_editor_id(body_id(5).child("file")) }
+fn notes_id() -> ui.Id { body_id(5).child("notes") }
+
+fn InputsDemo.open(mut d: InputsDemo) {
+    d = InputsDemo { active: true }
+    if move plasma.Textarea.new(ui.key("session-notes"),"") is .Some(notes) { d.notes.push(move notes) }
+}
+
+fn InputsDemo.feedback(d: InputsDemo) -> (plasma.AnnouncementKind,str) {
+    if d.channels.len() > 0 { return d.channels[0].feedback() }
+    if !d.disabled && d.name.value.trim_view().len() == 0 { return (.Validation,"Enter a track name.") }
+    (.Status,"")
+}
+
+fn InputsDemo.handle(mut d: InputsDemo, move event: InputsEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show { d.open(); cmds.focus(name_id()) }
+        return
+    }
+    match move event {
+        .Show => ()
+        .OpenChannel => if d.channels.len() == 0 {
+            if move plasma.NumberInput.new(gain_spec(false),-15) is .Some(gain) {
+                d.channels.push(Channel { gain: move gain })
+                cmds.focus(channel_name())
+            }
+        }
+        .Channel(channel_event) => if d.channels.len() == 1 {
+            if channel_event is .Close { d.channels.clear(); cmds.focus(channel_link()) }
+            else { d.channels[0].handle(move channel_event,mut cmds) }
+        }
+        .Back => { d = InputsDemo {}; cmds.focus(inputs_link()) }
+        .Focus(id) => if (d.channels.len() == 1 && (id == channel_name() || id == gain_id())) ||
+            (!d.disabled && (id == name_id() || id == file_id())) ||
+            (d.notes.len() > 0 && id == notes_id()) { cmds.focus(id) }
+        .Name(change) => if !d.disabled && !d.name.read_only { let _ = d.name.apply_change(change) }
+        .File(change) => if !d.disabled && !d.file.read_only { let _ = d.file.apply_change(change) }
+        .Disable => d.disabled = !d.disabled
+        .ReadOnly => {
+            d.name.read_only = !d.name.read_only
+            d.file.read_only = d.name.read_only
+        }
+        .Clear => {
+            let spec = plasma.InputSpec { disabled: d.disabled }
+            let _ = spec.clear(mut d.file,mut cmds,body_id(5).child("file"))
+        }
+        .Grow => if d.rows < 4 { d.rows += 1; cmds.focus(notes_id()) }
+        .Shrink => if d.rows > 1 { d.rows -= 1; cmds.focus(notes_id()) }
+    }
+}
+
+pub fn filter_inputs(mut s: State, mut scene: ui.Scene<Msg>, window: ui.Window, ev: ui.engine.HostEvent) -> bool
+    needs { ui.WindowHost } {
+    if !s.inputs.active || s.root.depth() > 0 { return false }
+    if ev.kind == ui.engine.EV_BLUR || ev.kind == ui.engine.EV_RESIZE || ev.kind == ui.engine.EV_QUIT {
+        s.inputs.gesture = plasma.LabelGesture.new()
+        return false
+    }
+    if (ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP) && !(ui.engine.button_from_mods(ev.mods) is .Left) {
+        return false
+    }
+    if ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_MOVE {
+        let .Some(input) = ev.input(0.0,0.0) else { return false }
+        match s.inputs.gesture.route(scene,input,{ id => Msg.Inputs(.Focus(id)) }) {
+            .Send(msg) => { ui.dispatch_with(mut scene,mut s,move msg,draw,on); return true }
+            .Take => return true
+            .Pass => return false
+        }
+    }
+    if s.inputs.channels.len() == 1 && scene.focused() == gain_id() && ev.kind == ui.engine.EV_KEY {
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        if s.inputs.channels[0].gain.key(input) is .Some(action) {
+            ui.dispatch_with(mut scene,mut s,.Inputs(.Channel(.Adjust(action))),draw,on)
+            return true
+        }
+    }
+    if scene.focused() == notes_id() && s.inputs.notes.len() == 1 &&
+        (ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_COMMIT) {
+        let .Some(input) = window.event_input(ev,0.0,0.0) else { return false }
+        return s.inputs.notes[0].input(mut scene,notes_id(),input)
+    }
+    false
+}
+
+fn inputs_example(d: InputsDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if d.channels.len() == 1 { channel_example(d.channels[0],mut v,p); return }
+    let m = p.metrics()
+    v.row("access",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
+        plasma.typography(mut v,"heading","File settings",.Heading,p)
+        plasma.toggle(mut v,"lock","Read only",plasma.ToggleSpec { pressed: d.name.read_only },p,.Inputs(.ReadOnly))
+        plasma.toggle(mut v,"disable","Disable",plasma.ToggleSpec { pressed: d.disabled },p,.Inputs(.Disable))
+    }
+    let spec = plasma.InputSpec { disabled: d.disabled }
+    let field = plasma.Field { label: "Track name",editor_key: "track-name",required: true,spec,
+        note: if d.name.value.trim_view().len() == 0 { .Error("Enter a track name.") } else { .Help("Shown in the mixer.") } }
+    field.render(mut v,"source",d.name,p,{ move change => .Inputs(.Name(move change)) })
+    v.spacer("first",.Fill,.Fixed(m.gap))
+    plasma.label(mut v,"file-label","File name",file_id(),p,d.disabled)
+    v.spacer("gap",.Fill,.Fixed(m.stack))
+    let group = plasma.InputGroup { glyph: .Some(.Music),prefix: "mix/",suffix: ".wav",editor: spec,
+        action: if spec.can_clear(d.file) { "Clear file name" } else { "" },symbol: "×" }
+    group.render(mut v,"file","File name",d.file,p,{ move change => .Inputs(.File(move change)) },.Inputs(.Clear))
+    v.spacer("second",.Fill,.Fixed(m.inset))
+    plasma.rule(mut v,"section",p)
+    if d.notes.len() == 1 {
+        v.row("resize",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
+            plasma.label(mut v,"caption","Session notes",notes_id(),p)
+            plasma.button_with(mut v,"less","Smaller",plasma.ButtonSpec { disabled: d.rows <= 1 },p,.Inputs(.Shrink))
+            plasma.button_with(mut v,"more","Larger",plasma.ButtonSpec { disabled: d.rows >= 4 },p,.Inputs(.Grow))
+        }
+        plasma.textarea(mut v,"notes","Session notes",d.notes[0],plasma.TextareaRows { rows: d.rows,max_rows: 4,auto_grow: true },p)
+    }
+    v.spacer("form-gap",.Fill,.Fixed(m.inset))
+    plasma.button(mut v,"channel-form","Channel form",.Normal,p,.Inputs(.OpenChannel))
+}

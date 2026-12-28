@@ -1,4 +1,4 @@
-# Wayland activation for Blood 0.0.24
+# Wayland activation for Blood 0.0.25
 
 This opt-in Linux adapter lets an application send one launcher token to the Wayland surface that owns the requested window. It works with a new window, a restored window or an existing background window. It leaves Plasma's package, the normal gallery, the installed compiler and the original Blood checkout unchanged. It adds no shortcut listener, portal session or polling timer.
 
@@ -14,7 +14,7 @@ cp -R "$sdk"/pkg/{abi,color,gpu,motion,svg,verify,xml} "$stage/pkg/"
 "$plasma/scripts/stage-activation" "$sdk" "$stage"
 ```
 
-The inputs are the Blood checkout and temporary workspace root. The helper checks four SDK file hashes against 0.0.24 at `41b020de0f8213cccfbd1d538d937ca0eb4b9c1a` and refuses to overwrite an existing UI directory. It requires Python 3, wayland-scanner and the installed xdg-activation-v1.xml from wayland-protocols or Qt 6. Set `PLASMA_ACTIVATION_XML` for another trusted location. The generated bindings exist only in the staged copy. The [native implementation](../linux/activation/activation.inc) uses Blood's existing generation-checked window handle and the destination's own registry and surface. It binds the protocol on demand, submits a request and releases the protocol object. There is no extra round trip in the receiving path.
+The inputs are the Blood checkout and temporary workspace root. The helper checks four SDK file hashes against 0.0.25 at `427981f4d5a53da52eaa1f70b75170bd23c2de46` and refuses to overwrite an existing UI directory. It requires Python 3, wayland-scanner and the installed xdg-activation-v1.xml from wayland-protocols or Qt 6. Set `PLASMA_ACTIVATION_XML` for another trusted location. The generated bindings exist only in the staged copy. The [native implementation](../linux/activation/activation.inc) uses Blood's existing generation-checked window handle and the destination's own registry and surface. It binds the protocol on demand, submits a request and releases the protocol object. There is no extra round trip in the receiving path.
 
 ## Using the API
 

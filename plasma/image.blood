@@ -1,0 +1,149 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum ImageFit { Contain, Cover, Stretch }
+
+@derive(Copy, Eq)
+pub enum ImageState { Ready, Loading, Failed }
+
+/// One uploaded texture and its intrinsic size in logical points.
+@derive(Copy)
+pub struct ImageSource {
+    id: ui.ImageId = ui.ImageId.none()
+    width: f32 = 0.0
+    height: f32 = 0.0
+}
+
+priv fn image_extent(n: f32) -> bool { n > 0.0 && n <= ui.MAX_LAYOUT_F32 && std.f32.is_finite(n) }
+
+pub fn ImageSource.valid(src: ImageSource) -> bool {
+    !src.id.is_none() && image_extent(src.width) && image_extent(src.height)
+}
+
+@derive(Copy)
+pub struct Image {
+    source: ImageSource = ImageSource {}
+    state: ImageState = .Ready
+    width: f32 = 0.0
+    height: f32 = 0.0
+    fit: ImageFit = .Contain
+}
+
+/// A missing dimension follows the source's aspect ratio. Reserve both
+/// dimensions for a placeholder whose intrinsic size is not yet known.
+pub fn Image.frame(img: Image) -> Option<ui.Size> {
+    let w = img.width
+    let h = img.height
+    let a = img.source.width
+    let b = img.source.height
+    if w == 0.0 || h == 0.0 {
+        if !image_extent(a) || !image_extent(b) { return .None }
+        if w == 0.0 && h == 0.0 { w = a; h = b }
+        else if w == 0.0 { w = h*(a/b) }
+        else { h = w*(b/a) }
+    }
+    if !image_extent(w) || !image_extent(h) { return .None }
+    .Some(ui.Size { w,h })
+}
+
+pub fn Image.content(img: Image) -> Option<ui.Size> {
+    let .Some(box) = img.frame() else { return .None }
+    if !(img.state is .Ready) || !img.source.valid() { return .None }
+    if img.fit is .Stretch { return .Some(box) }
+    let sx = box.w/img.source.width
+    let sy = box.h/img.source.height
+    let scale = if img.fit is .Cover { std.num.max<f32>(sx,sy) } else { std.num.min<f32>(sx,sy) }
+    let w = img.source.width*scale
+    let h = img.source.height*scale
+    if !image_extent(w) || !image_extent(h) { return .None }
+    .Some(ui.Size { w,h })
+}
+
+/// The frame owns the accessible name. Empty alt text makes the entire
+/// subtree decorative. A placeholder keeps the same frame, name and ID.
+pub fn Image.render<Msg>(img: Image, mut v: ui.View<Msg>, key: str, alt: str,
+    p: Palette, loading: str = "Loading", failed: str = "Unavailable") {
+    let .Some(box) = img.frame() else { return }
+    let content = img.content()
+    let status = if content is .Some { "" } else if img.state is .Loading { loading } else { failed }
+    let style = v.style(ui.Style { clip_children: true })
+    v.col(key,ui.Box { w: .Fixed(box.w),h: .Fixed(box.h),align: .Center,style }) { mut v =>
+        if std.text.trim_start_view(alt).len() > 0 {
+            v.describe_image(alt)
+            if status.len > 0 { v.describe(0u8,status) }
+        } else { v.decorative() }
+        if content is .Some(size) {
+            // Center across each axis independently, even for a cropped image.
+            v.row("crop",ui.Box { w: .Fixed(size.w),h: .Fill,align: .Center }) { mut v =>
+                v.decorative()
+                v.image("pixels",size,img.source.id)
+            }
+        } else {
+            let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.muted)
+            let fill = v.style(ui.Style { bg: .Some(ink(p.control)) })
+            v.row("placeholder",ui.Box { h: .Fill,align: .Center,justify: .Center,style: fill }) { mut v =>
+                v.decorative()
+                v.text("status",status,text)
+            }
+        }
+    }
+}
+
+// Keep handles window-local. The application owns upload and release.
+pub const IMAGE_CAPACITY: u64 = 4
+
+pub struct ImageCache {
+    priv keys: [u64;4] = [0u64;4]
+    priv sources: [ImageSource;4] = [ImageSource {};4]
+    priv count: u64 = 0
+}
+
+pub fn ImageCache.new() -> ImageCache { ImageCache {} }
+
+pub fn ImageCache.len(cache: ImageCache) -> u64 { cache.count }
+
+priv fn ImageCache.take(mut cache: ImageCache, i: u64) -> ImageSource {
+    let src = cache.sources[i]
+    for j in i+1..cache.count {
+        cache.sources[j-1] = cache.sources[j]
+        cache.keys[j-1] = cache.keys[j]
+    }
+    cache.count -= 1
+    cache.sources[cache.count] = ImageSource {}
+    cache.keys[cache.count] = 0
+    src
+}
+
+pub fn ImageCache.get(mut cache: ImageCache, key: u64) -> Option<ImageSource> {
+    for i in 0..cache.count {
+        if cache.keys[i] != key { continue }
+        let src = cache.take(i)
+        cache.keys[cache.count] = key
+        cache.sources[cache.count] = src
+        cache.count += 1
+        return .Some(src)
+    }
+    .None
+}
+
+/// Returns the handle to release (none for free space or an in-place
+/// update). On rejection ownership stays with the caller.
+pub fn ImageCache.put(mut cache: ImageCache, key: u64, src: ImageSource) -> Option<ui.ImageId> {
+    if !src.valid() || src.id.is_external() { return .None }
+    let slot = cache.count
+    for i in 0..cache.count {
+        if cache.keys[i] == key { slot = i }
+        else if cache.sources[i].id.raw == src.id.raw { return .None }
+    }
+    let old = ui.ImageId.none()
+    if slot < cache.count { old = cache.take(slot).id }
+    else if cache.count == IMAGE_CAPACITY { old = cache.take(0).id }
+    cache.keys[cache.count] = key
+    cache.sources[cache.count] = src
+    cache.count += 1
+    .Some(if old.raw == src.id.raw { ui.ImageId.none() } else { old })
+}
+
+pub fn ImageCache.pop(mut cache: ImageCache) -> Option<ui.ImageId> {
+    if cache.count == 0 { .None } else { .Some(cache.take(cache.count-1).id) }
+}

@@ -1,0 +1,30 @@
+namespace plasma
+
+/// Decorative rectangular placeholder. Nested bands soften the moving edge
+/// without a gradient texture. Clip each butt-ended stroke before submitting
+/// it, including on narrow tracks and as the highlight enters and leaves.
+pub fn shimmer<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, phase: f32, reduced: bool, p: Palette) {
+    if !loading_bounds(size) { return }
+    let half = std.num.min<f32>(size.w*0.25,p.metrics().control*2.0)
+    let x = ui.clamp01(phase)*(size.w+2.0*half)-half
+    let y = size.h*0.5
+    let base = ink(p.track)
+    let light = ink(p.text)
+    v.canvas_static(key,size) { mut c =>
+        c.line(ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(size.w,y),
+            ui.canvas.StrokeStyle { width: size.h,ink: base })
+        if !reduced && phase > 0.0 && phase < 1.0 {
+            for i in 0..8u64 {
+                let radius = half*(1.0-i.to_f32()*0.125)
+                let left = std.num.max<f32>(0.0,x-radius)
+                let right = std.num.min<f32>(size.w,x+radius)
+                if right > left {
+                    let color = ui.Color.mix_srgb(base,light,(i.to_f32()+1.0)*0.05)
+                    c.line(ui.canvas.Pt.new(left,y),ui.canvas.Pt.new(right,y),
+                        ui.canvas.StrokeStyle { width: size.h,ink: color })
+                }
+            }
+        }
+    }
+    v.decorative()
+}

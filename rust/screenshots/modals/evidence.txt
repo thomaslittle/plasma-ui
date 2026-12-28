@@ -7,3 +7,6 @@ Render count 82 construction allocations ['modals 1 35', 'modals 71 121', 'modal
 29 paired modal states passed
 Tabs click, Home, End, wrapped arrows and theme change passed
 Gallery workspace traversal, alert disable, completion, cancellation, late result and light palette passed
+Idle 2s CPU seconds 0.02 redraws 0
+Render count 83 construction allocations ['modals 1 35', 'modals 71 121', 'modals 71 122', 'modals 72 72', 'modals 72 76', 'modals 72 78']
+29 paired modal states passed

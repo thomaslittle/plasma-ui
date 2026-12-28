@@ -1,0 +1,138 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct ProgressFixture {
+    spec: plasma.ProgressSpec = plasma.ProgressSpec { current: .Some(2.0), maximum: 8.0, length: 102.0 }
+    theme: plasma.Theme = plasma.Theme {}
+    direction: ui.Direction = .LeftToRight
+}
+
+priv fn progress_view(s: ProgressFixture, mut v: ui.View<u64>) {
+    let p = s.theme.palette()
+    let style = plasma.direction_style(mut v,s.direction)
+    v.col("jobs",ui.Box { style }) { mut v =>
+        let value = if s.spec.current is .Some(n) {
+            if n == 0.0 { "Starting" } else if n == s.spec.maximum { "Complete" } else { "2 of 8" }
+        } else { "Working" }
+        plasma.progress(mut v,"copy","Copy",value,s.spec,p)
+        plasma.progress(mut v,"blank","  ",value,s.spec,p)
+        plasma.progress(mut v,"missing","Copy","",s.spec,p)
+        plasma.progress(mut v,"bad","Copy","Two\nfiles",s.spec,p)
+    }
+}
+
+priv fn progress_fill(w: ui.Scene<u64>, left: f32, right: f32, height: f32) {
+    assert w.slab.v.decl.canvases.len() == 1
+    let rec = w.slab.v.decl.canvases[0u64]
+    assert rec.pure && !rec.drifts && rec.dropped == 0 && rec.to-rec.from == 3
+    let fill = w.slab.v.decl.strokes[rec.from.to_u64()+2]
+    let a = std.simd.f32x4.to_array(fill.ctrl)
+    let b = std.simd.f32x4.to_array(fill.end_w)
+    assert (a[0]-left).abs() < 0.001 && (b[0]-right).abs() < 0.001
+    assert a[1] == height*0.5 && b[1] == a[1] && b[2] == a[1]-1.0
+}
+
+priv fn progress_marks(w: ui.Scene<u64>, id: ui.Id, current: Option<f32>) {
+    let .Some(node) = w.slab.v.decl.find(id) else { assert false; return }
+    let ranges = 0u64
+    for m in w.slab.v.decl.marks.view_of() {
+        if m.node != node { continue }
+        assert m.extra != ui.engine.MARK_SLIDER && m.extra != ui.engine.MARK_RANGE_ADJ
+        assert m.extra != ui.engine.MARK_LIVE_POLITE
+        if m.extra == ui.engine.MARK_RANGE {
+            ranges += 1
+            let .Some(n) = current else { assert false; return }
+            assert m.aux0 == std.f32.to_bits(n) && m.aux1 == std.f32.to_bits(0.0f32)
+            assert m.aux2 == std.f32.to_bits(8.0f32)
+        }
+    }
+    if current is .None { assert ranges == 0 } else { assert ranges == 1 }
+    assert w.control(id) is .None && !w.wants_frame() && w.next_deadline_ns() is .None
+}
+
+test "progress mirrors the measured fraction and keeps a named passive range across themes" {
+    let w = ui.Scene.new<u64>(240.0,80.0)
+    let sh = ui.FakeShell {}
+    let jobs = ui.key("jobs")
+    let id = plasma.progress_id(jobs.child("copy"))
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let theme = plasma.Theme { mode,density }
+            let p = theme.palette()
+            assert ui.tokens.contrast_ratio(p.track,p.surface) >= 3.0
+            assert ui.tokens.contrast_ratio(p.accent,p.control) >= 3.0
+            for direction in [ui.Direction.LeftToRight,.RightToLeft] {
+                let s = ProgressFixture { theme,direction }
+                w.invalidate()
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+                let r = w.rect_of(id) ?? ui.Rect.zero()
+                assert r.w == 102.0 && r.h == p.metrics().gap
+                assert w.rect_of(jobs.child("copy")) == .Some(r)
+                assert w.rect_of(jobs.child("blank")) is .None && w.rect_of(jobs.child("missing")) is .None
+                assert w.rect_of(jobs.child("bad")) is .None
+                assert w.a11y.speak(id) == "Copy, image, 2 of 8, read-only"
+                progress_marks(w,id,s.spec.current)
+                if direction is .RightToLeft { progress_fill(w,76.0,101.0,r.h) }
+                else { progress_fill(w,1.0,26.0,r.h) }
+            }
+        }
+    }
+}
+
+test "progress endpoints and unknown total replace the previous marks without scheduling frames" {
+    let w = ui.Scene.new<u64>(240.0,80.0)
+    let sh = ui.FakeShell {}
+    let id = plasma.progress_id(ui.key("jobs").child("copy"))
+    let s = ProgressFixture {}
+    s.spec.current = .Some(0.0)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+    progress_marks(w,id,s.spec.current)
+    assert w.slab.v.decl.strokes.len() == 2
+    s.spec.current = .Some(8.0)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+    progress_marks(w,id,s.spec.current)
+    progress_fill(w,1.0,101.0,8.0)
+    assert w.a11y.speak(id) == "Copy, image, Complete, read-only"
+
+    s.spec.current = .None
+    let phases = [0.0f32,0.25,0.5,0.75,1.0,std.f32.NAN]
+    let starts = [1.0f32,37.0,73.0,37.0,1.0,37.0]
+    for reduced in [false,true] {
+        s.spec.reduced = reduced
+        for i in 0..6u64 {
+            s.spec.phase = phases[i]
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+            let x = if reduced { 37.0f32 } else { starts[i] }
+            progress_fill(w,x,x+28.0,8.0)
+            progress_marks(w,id,.None)
+            assert w.a11y.speak(id) == "Copy, image, Working, read-only"
+        }
+    }
+}
+
+test "progress rejects invalid measurements and lengths without stale geometry or speech" {
+    let w = ui.Scene.new<u64>(240.0,80.0)
+    let sh = ui.FakeShell {}
+    let id = plasma.progress_id(ui.key("jobs").child("copy"))
+    let s = ProgressFixture {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+    assert w.a11y.node(id) is .Some(_)
+    for bad in [-1.0f32,0.0,std.f32.NAN,std.f32.INFINITY] {
+        s.spec = plasma.ProgressSpec { current: .Some(0.0),maximum: bad }
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+        assert w.rect_of(id) is .None && w.a11y.node(id) is .None
+        s.spec = plasma.ProgressSpec { length: bad }
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+        assert w.slab.v.decl.canvases.len() == 0
+    }
+    for bad in [-1.0f32,9.0,std.f32.NAN,std.f32.INFINITY] {
+        s.spec = plasma.ProgressSpec { current: .Some(bad),maximum: 8.0 }
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},progress_view)
+        assert w.rect_of(id) is .None && w.a11y.node(id) is .None
+    }
+}

@@ -22,6 +22,15 @@ struct EntrySelection {
     caret: u32 = 0
 }
 
+@derive(Copy, Eq)
+struct SemanticMark {
+    id: ui.Id
+    kind: u8
+    first: u32
+    second: u32
+    third: u32
+}
+
 pub struct Bridge {
     priv host: u64 = 0
     priv watch: Option<ui.FdWake> = .None
@@ -32,6 +41,7 @@ pub struct Bridge {
     priv removed: Vec<u64> = Vec.new<u64>()
     priv bytes: Vec<u8> = Vec.new<u8>()
     priv notes: Vec<u64> = Vec.new<u64>()
+    priv semantics: Vec<SemanticMark> = Vec.new<SemanticMark>()
 }
 
 /// Open once per window on the UI thread. A host with native support wins.
@@ -76,38 +86,147 @@ pub fn Bridge.wait_ms(mut b: Bridge, max_ms: u64) -> u64 needs { Host, ui.Window
 priv const TOGGLE_ROLE: u8 = 254u8
 priv const ALERT_ROLE: u8 = 253u8
 priv const BUSY_LABEL: u8 = 252u8
-priv const TAB_ROLE: u8 = 251u8
+priv const SLIDER_ROLE: u8 = 251u8
+priv const LINK_ROLE: u8 = 250u8
+priv const SEPARATOR_ROLE: u8 = 249u8
+priv const GROUPING_ROLE: u8 = 248u8
+priv const PROGRESS_ROLE: u8 = 247u8
+priv const PENDING_ROLE: u8 = 246u8
+priv const SPINNER_ROLE: u8 = 245u8
+// Labels carry the target ID. Field marks carry the note ID and state.
+priv const LABEL_FOR: u8 = 243u8
+priv const NUMBER: u8 = 239u8
+priv const FIELD_STATE: u8 = 244u8
+// Tabs share the raw role space with the values above and in tree.h.
+priv const TAB_ROLE: u8 = 238u8
+priv const SPINNER_MARK: u8 = 242u8
+// Keep this optional adapter independent of the Plasma package. These
+// two declaration marks match plasma/separator.blood.
+priv const HORIZONTAL_RULE: u8 = 240u8
+priv const VERTICAL_RULE: u8 = 241u8
+
+priv fn progress_node(d: ui.engine.Decl, i: u64) -> bool {
+    let parent = d.parent[i]
+    parent != ui.NO_NODE && d.id[i] == d.id[parent.to_u64()].child("plasma-progress")
+}
+
+// Blood may omit a mark-only change from its semantic diff. Track
+// numeric ranges, label targets and validation state in declaration order.
+fn sync_marks(a: ui.engine.Access, d: ui.engine.Decl, mut saved: Vec<SemanticMark>) -> bool {
+    let edit = 0u64
+    let count = 0u64
+    let refresh = false
+    for m in d.marks.view_of() {
+        let progress = m.extra == ui.engine.MARK_RANGE && progress_node(d,m.node.to_u64())
+        if !progress && m.extra != ui.engine.MARK_SLIDER &&
+            m.extra != LABEL_FOR && m.extra != FIELD_STATE && m.extra != NUMBER { continue }
+        let id = d.id[m.node.to_u64()]
+        let .Some(node) = a.node(id) else { continue }
+        if m.extra == LABEL_FOR {
+            if !(node.role is .Label) { continue }
+        } else if m.extra == FIELD_STATE || m.extra == NUMBER {
+            if !(node.role is .TextField) { continue }
+        } else if progress {
+            if !(node.role is .Image) { continue }
+        } else if !(node.role is .Button) { continue }
+        let next = SemanticMark { id,kind: m.extra,first: m.aux0,second: m.aux1,third: m.aux2 }
+        if count == saved.len() {
+            saved.push(next)
+            refresh = true
+        } else if saved[count] != next {
+            // Both sequences follow declaration order. Consume each edit once.
+            if saved[count].id != id { refresh = true }
+            if !refresh {
+                while edit < a.update.nodes.len() && a.update.nodes[edit].id != id { edit += 1 }
+                if edit == a.update.nodes.len() { refresh = true }
+            }
+            saved[count] = next
+        }
+        count += 1
+    }
+    if count < saved.len() { saved.truncate(count); refresh = true }
+    refresh
+}
 
 // Blood emits the full tree and changed subsequences in declaration order.
 // Walk them together instead of searching the full scene for each button.
-priv fn identify_button(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cursor: u64) {
-    if node.role != ui.engine.Role.Button.raw() { return }
+priv fn identify_control(d: ui.engine.Decl, mut node: ui.engine.A11yNode, mut cursor: u64, mut mark: u64) {
+    let image = node.role == ui.engine.Role.Image.raw()
+    let label = node.role == ui.engine.Role.Label.raw()
+    let field = node.role == ui.engine.Role.TextField.raw()
+    if !image && !label && !field && node.role != ui.engine.Role.Button.raw() { return }
     let id = ui.Id { bits: node.id }
     while cursor < d.len() && d.id[cursor] != id { cursor += 1 }
     if cursor >= d.len() { return }
     let i = cursor
+    let progress = image && progress_node(d,i)
     cursor += 1
+    while mark < d.marks.len() && d.marks[mark].node.to_u64() <= i {
+        let m = d.marks[mark]
+        mark += 1
+        if m.node.to_u64() != i { continue }
+        if (label && m.extra == LABEL_FOR) || (field && (m.extra == FIELD_STATE || m.extra == NUMBER)) {
+            node.role = m.extra
+            node.pos_in_set = m.aux0
+            node.set_size = m.aux1
+            node.pad = m.aux2
+            return
+        }
+        if label || field { continue }
+        if image && (m.extra == HORIZONTAL_RULE || m.extra == VERTICAL_RULE) {
+            node.role = SEPARATOR_ROLE
+            node.pad = if m.extra == VERTICAL_RULE { 1u32 } else { 0u32 }
+            return
+        }
+        if image && m.extra == SPINNER_MARK { node.role = SPINNER_ROLE; return }
+        if (!image && m.extra == ui.engine.MARK_SLIDER) || (progress && m.extra == ui.engine.MARK_RANGE) {
+            // Private copy only. The three spare words carry raw f32 bits.
+            node.role = if progress { PROGRESS_ROLE } else { SLIDER_ROLE }
+            node.pos_in_set = m.aux0
+            node.set_size = m.aux1
+            node.pad = m.aux2
+            return
+        }
+    }
+    if progress { node.role = PENDING_ROLE }
+    if image || field || label { return }
     let parent = d.parent[i]
     if parent == ui.NO_NODE || cursor >= d.len() || d.parent[cursor] != parent { return }
     let scope = d.id[parent.to_u64()]
-    if id == scope.child("control") && d.id[cursor] == scope.child("plasma-toggle-face") {
-        node.role = TOGGLE_ROLE
-        node.value_len = 0u32
-    }
     // The selected state already says which page is current, so the position
     // in the value stays.
     if id == scope.child("target") && d.id[cursor] == scope.child("plasma-tab") {
         node.role = TAB_ROLE
+        return
+    }
+    if id != scope.child("control") { return }
+    let face = d.id[cursor]
+    if face == scope.child("plasma-toggle-face") {
+        node.role = TOGGLE_ROLE
+        node.value_len = 0u32
+    } else if face == scope.child("plasma-link-face") || face == scope.child("plasma-visited-link-face") {
+        node.role = LINK_ROLE
+        node.pad = if face == scope.child("plasma-visited-link-face") { 1u32 } else { 0u32 }
+        node.value_len = 0u32
     }
 }
 
-// Focus Trap and Confirmation put the title in the dialog value. An
-// unnamed ATK dialog would otherwise expose it as a description only.
+// Blood stores dialog and group titles as values. ATK would otherwise
+// expose those titles as descriptions only.
 // Promote the value in our packed copy only if the heading agrees.
 @budget(max_heap_allocs: 0)
-priv fn name_dialog<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u8]) {
-    if node.role != ui.engine.Role.Dialog.raw() || node.label_len != 0 || node.value_len == 0 { return }
+priv fn name_panel<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u8]) {
+    let group = node.role == ui.engine.Role.Group.raw()
+    if (!group && node.role != ui.engine.Role.Dialog.raw()) || node.label_len != 0 || node.value_len == 0 { return }
     let panel = ui.Id { bits: node.id }
+    // A Command palette has no heading. Its filter and spoken row identify it.
+    if !group && scene.a11y.node(panel.child("search").child("filter")) is .Some(filter) && filter.role is .TextField &&
+        scene.a11y.node(panel.child("said")) is .Some(said) && said.role is .Label {
+        node.label_at = node.value_at
+        node.label_len = node.value_len
+        node.value_len = 0u32
+        return
+    }
     let title = if scene.a11y.node(panel.child("header").child("title")) is .Some(h) { h }
         else { let .Some(t) = scene.a11y.node(panel.child("title")) else { return }; t }
     if !(title.role is .Heading) || title.label_len != node.value_len { return }
@@ -115,6 +234,7 @@ priv fn name_dialog<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, byt
     for j in 0..title.label_len.to_u64() {
         if bytes[node.value_at.to_u64()+j] != names[title.label_at.to_u64()+j] { return }
     }
+    if group { node.role = GROUPING_ROLE }
     node.label_at = node.value_at
     node.label_len = node.value_len
     node.value_len = 0u32
@@ -139,10 +259,35 @@ fn split_note<Msg>(scene: ui.Scene<Msg>, mut node: ui.engine.A11yNode, bytes: [u
         if scene.a11y.node(panel.child("dialog-description")) is .Some(label) && label.label_len != 0 {
             return label.id.bits
         }
+        // A short Dialog, or a custom panel, may scroll the text with its body.
+        if scene.a11y.node(panel.child("body").child("dialog-description")) is .Some(label) && label.label_len != 0 {
+            return label.id.bits
+        }
     }
     if node.role == ui.engine.Role.Label.raw() {
         let parent = ui.Id { bits: node.parent }
+        if parent.child("description-term").bits == node.id &&
+            scene.a11y.node(parent.child("description-value")) is .Some(value) &&
+            value.role is .Label && value.label_len > 0 { return value.id.bits }
         if parent.child("alert-busy").bits == node.id { node.role = BUSY_LABEL }
+        return 0
+    }
+    // Blood has a native radio role but no group role. Link each option to
+    // its visible group heading, preserving the individual accessible name.
+    if node.role == ui.engine.Role.RadioButton.raw() {
+        let id = ui.Id { bits: node.id }
+        let d = scene.slab.v.decl
+        let .Some(index) = d.find(id) else { return 0 }
+        let item = d.parent[index.to_u64()]
+        if item == ui.NO_NODE || id != d.id[item.to_u64()].child("control") { return 0 }
+        let options = d.parent[item.to_u64()]
+        if options == ui.NO_NODE { return 0 }
+        let parent = d.parent[options.to_u64()]
+        if parent == ui.NO_NODE { return 0 }
+        let scope = d.id[parent.to_u64()]
+        if scope.child("options") != d.id[options.to_u64()] { return 0 }
+        let .Some(title) = scene.a11y.node(scope.child("title")) else { return 0 }
+        if title.role is .Heading && title.label_len > 0 { return title.id.bits }
         return 0
     }
     if node.role != ui.engine.Role.TextField.raw() { return 0 }
@@ -201,14 +346,20 @@ pub fn Bridge.publish<Msg>(mut b: Bridge, window: ui.Window, scene: ui.Scene<Msg
     Host.active(b.host,if b.focused { 1 } else { 0 })
     if frame == 2 { b.selection = EntrySelection {} }
     else if !changed { return }
-    if frame == 2 || !scene.a11y.update.is_empty() {
+    let refresh = sync_marks(scene.a11y,scene.slab.v.decl,mut b.semantics)
+    if frame == 2 || refresh || !scene.a11y.update.is_empty() {
         let focus = if frame == 2 { scene.a11y.pack_full(mut b.nodes,mut b.removed,mut b.bytes) }
+            else if refresh {
+                b.removed.clear()
+                scene.a11y.pack_coalesced(mut b.nodes,mut b.removed,mut b.bytes)
+            }
             else { scene.a11y.pack_update(mut b.nodes,mut b.removed,mut b.bytes) }
         b.notes.clear()
         let cursor = 0u64
+        let mark = 0u64
         for i in 0..b.nodes.len() {
-            identify_button(scene.slab.v.decl,mut b.nodes[i],mut cursor)
-            name_dialog(scene,mut b.nodes[i],b.bytes.view_of())
+            identify_control(scene.slab.v.decl,mut b.nodes[i],mut cursor,mut mark)
+            name_panel(scene,mut b.nodes[i],b.bytes.view_of())
             let note = split_note(scene,mut b.nodes[i],b.bytes.view_of())
             b.notes.push(note)
         }

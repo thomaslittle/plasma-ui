@@ -1,0 +1,90 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct PanelContentFixture {
+    compact: bool = false
+    hits: u64 = 0
+}
+
+priv fn draw_panel_content(s: PanelContentFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let h = p.metrics().control
+    plasma.card_with_actions(mut v,"card","Input and output settings",p,{ mut v =>
+        plasma.typography(mut v,"title","Choose a channel",.Body,p)
+        plasma.group_box(mut v,"audio","Audio channel settings",p) { mut v =>
+            v.button_box("input","Input",.Fill,.Fixed(h),ui.StyleId.none(),1u64)
+            v.button_box("output","Output",.Fill,.Fixed(h),ui.StyleId.none(),2u64)
+            v.describe(ui.DISABLED,"")
+        }
+    }) { mut v =>
+        v.button_box("input","Save",.Fill,.Fixed(h),ui.StyleId.none(),3u64)
+    }
+}
+
+priv fn panel_content_hit(mut s: PanelContentFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.hits = s.hits*10+msg
+    move cmds
+}
+
+test "narrow cards wrap both headings and keep related controls inside their labelled boundary" {
+    let card = ui.key("card")
+    let group = card.child("body").child("audio")
+    let controls = group.child("controls")
+    for compact in [false,true] {
+        let s = PanelContentFixture { compact }
+        let p = plasma.Palette { density: if compact { .Compact } else { .Regular } }
+        let w = ui.Scene.new<u64>(140.0,540.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_panel_content)
+        assert w.a11y.speak(card) == "group, Input and output settings"
+        assert w.a11y.speak(card.child("title")) == "Input and output settings, heading"
+        assert w.a11y.speak(group) == "group, Audio channel settings"
+        assert w.a11y.speak(group.child("title")) == "Audio channel settings, heading"
+        let .Some(c) = w.a11y.node(controls) else { assert false; return }
+        let .Some(i) = w.a11y.node(controls.child("input")) else { assert false; return }
+        assert c.parent == group && i.parent == controls && i.role is .Button
+        let title = w.rect_of(card.child("title")) ?? ui.Rect.zero()
+        let legend = w.rect_of(group.child("title")) ?? ui.Rect.zero()
+        let frame = w.rect_of(group) ?? ui.Rect.zero()
+        let input = w.rect_of(controls.child("input")) ?? ui.Rect.zero()
+        let save = w.rect_of(card.child("actions").child("input")) ?? ui.Rect.zero()
+        assert title.h > 30.0 && legend.h > 24.0
+        assert frame.x == p.metrics().inset && frame.w == 140.0-2.0*p.metrics().inset
+        assert input.x == frame.x+p.metrics().inset && input.w == frame.w-2.0*p.metrics().inset
+        assert input.h == p.metrics().control && input.y >= legend.y+legend.h
+        assert save.y >= frame.y+frame.h && save.w == frame.w
+    }
+}
+
+test "card Tab order skips passive boundaries and disabled controls and reaches the scoped action" {
+    let s = PanelContentFixture {}
+    let w = ui.Scene.new<u64>(260.0,480.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_panel_content)
+    let card = ui.key("card")
+    let controls = card.child("body").child("audio").child("controls")
+    assert w.control(controls.child("output")) is .None
+    w.input_with(mut s,.Key { key: .Tab },draw_panel_content,panel_content_hit)
+    assert w.focused() == controls.child("input")
+    w.input_with(mut s,.Key { key: .Enter },draw_panel_content,panel_content_hit)
+    w.input_with(mut s,.Key { key: .Tab },draw_panel_content,panel_content_hit)
+    assert w.focused() == card.child("actions").child("input")
+    w.input_with(mut s,.Key { key: .Space },draw_panel_content,panel_content_hit)
+    assert s.hits == 13
+}
+
+test "body-only card omits the footer and invalid panels never invoke content" {
+    let v = ui.View.new<u64>(16,240.0,320.0)
+    let p = plasma.Palette {}
+    plasma.card(mut v,"","Title",p) { mut v => v.button("unexpected","Unexpected",0u64) }
+    plasma.group_box(mut v,"group","  ",p) { mut v => v.button("unexpected","Unexpected",0u64) }
+    plasma.card_with_actions(mut v,"bad"," ",p,{ mut v => v.button("unexpected","Unexpected",0u64) }) { mut v => v.button("unexpected","Unexpected",0u64) }
+    assert v.node_count() == 0
+    plasma.card(mut v,"plain","Audio",p) { mut v =>
+        v.button("actions","Edit",7u64)
+    }
+    let root = ui.key("plain")
+    assert v.decl.find(root.child("actions")) is .None
+    assert v.decl.find(root.child("body").child("actions")) is .Some
+    assert v.msgs.len() == 1 && v.msgs[0] == 7 && v.open.len() == 0
+}

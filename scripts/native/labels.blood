@@ -1,0 +1,44 @@
+namespace gallery
+
+// Dispatch real application messages, apply focus commands and commit the
+// scene offscreen. This excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..3u64 {
+            let s = State { page: 6,labels: LabelDemo { active: true } }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let msg: Msg = match variant {
+                    0 => Msg.Labels(.Read)
+                    1 => match i%4 {
+                        0 => Msg.Labels(.Remove)
+                        1 => Msg.Labels(.Restore)
+                        _ => Msg.Labels(.Music)
+                    }
+                    _ => if i%2 == 0 { Msg.Labels(.Details) } else { Msg.Labels(.Return) }
+                }
+                ui.dispatch_with(mut w,mut s,move msg,draw,on)
+                if w.step_with(s,mut sh,ui.OutlineText {},draw) is .Idle { return 2 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let path = match variant { 0 => "counts", 1 => "tags", _ => "links" }
+            std.sys.Stdio.eprintln("path=${path} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+            if s.labels.read || s.labels.removed || s.labels.music || s.labels.details || (variant == 2 && !s.labels.visited) { return 3 }
+            if calls != 0 || size != 0 { return 1 }
+        }
+    }
+    0
+}

@@ -79,3 +79,13 @@ test "editable discards drafts on cancel and validates before commit" {
     assert !e.apply(.Draft("Revised"))
     assert e.apply(.Commit) && e.value == "Revised" && e.draft is .None
 }
+
+test "an incomplete draft reopens at the last valid typed date" {
+    let f = plasma.DateFields { year: "2026",month: "12",day: "07",hour: "14",minute: "30",
+        grid: plasma.Calendar { cursor: plasma.CalendarDay { year: 2026,month: 12,day: 7 } } }
+    f.edit(.Text(.Day,"19"))
+    f.edit(.Text(.Day,""))
+    assert f.date() is .None
+    f.edit(.Toggle)
+    assert f.open && f.grid.cursor.day == 19
+}

@@ -16,7 +16,44 @@ The first local test revision is `4e9fd11a471af02175bb52bb55af2bf39d815fab` plus
 
 **Measured in the test scene.** On the same Voice node, the declaration contains a slider mark with minimum −60, maximum 0 and current −12. After activation the mark contains −11. The generic desktop tree says `Voice, button, -11 dB`. At the lower bound the application supplies `Silent`. The disabled Monitor node remains named and dimmed and cannot activate. Focus skips it.
 
-**Reproduction.** Run the range test above. In the matching SDK, `pkg/ui/view.blood` emits `MARK_SLIDER` from `View.describe_range`. The `Role` enum and `Sem` record in `pkg/ui/a11y.blood` lack a slider role and numeric range fields. The Android exporter reads these marks separately. A desktop role and range actions require host support. Preserve the named, operable control and its formatted value until that contract exists. The audit also keeps a two-thumb interval open.
+**Reproduction.** Run the range test above. In the matching SDK, `pkg/ui/view.blood` emits `MARK_SLIDER` from `View.describe_range`. The `Role` enum and `Sem` record in `pkg/ui/a11y.blood` lack a slider role and numeric range fields. The Android exporter reads these marks separately. The desktop tree retains this fallback. The optional Linux adapter reads the same marks as the Android exporter.
+
+### Linux slider reader
+
+**Launcher detection.** After copying the complete `linux/atspi` directory, check the staged sources for the v1 feature marker. This works even when both bridge versions report Plasma 0.2.0.
+
+```sh
+if grep -Fxq '#define PLASMA_ATSPI_SLIDER_VALUE_V1 1' "$stage/atspi/slider.h" 2>/dev/null; then
+    native_slider=1
+else
+    native_slider=0
+fi
+```
+
+With v1, keep the accessible name stable and supply the formatted value separately, including special stops such as `Silent`. The bridge exposes the slider role, signed bounds, current value and formatted text through ATK. Older copies without this marker can retain their button fallback. This is a build-time capability check. It does not guarantee a connected reader or support for setting the value through AT-SPI.
+
+The [bridge](../linux/atspi/bridge.blood) recognizes `MARK_SLIDER` on the committed button. It copies the three f32 bit patterns into the private packed node. The [ATK slider](../linux/atspi/slider.h) implements `AtkValue` and keeps the application's units or special value text. It publishes change notifications after updating the range and text. The same accessible object keeps focus as the value changes. A disabled slider remains readable and rejects focus. Meters and ordinary buttons keep their roles.
+
+Blood 0.0.24 omits the mark from its semantic diff. The bridge remembers the last ranges per window and uses the usual sparse update when it includes the changed slider. When the rounded text hides a change, or the slider mark appears or disappears, it repacks the committed tree, including removals. The SDK and the application's focus IDs stay unchanged.
+
+**Measured on 2026-12-27 in the private Xvfb gallery with Blood 0.0.24.** The [reader test](../scripts/native/theme/slider.py) found five sliders. Voice exposed −60 to 0, current −12 and text `-12 dB`. Monitor was disabled at −36. Balance exposed −50 to 50 with text `Center` at zero. Orca read `-11 dB`, `Silent` and `0 dB` after Up, Home and End. Tab focused Mute voice and Shift+Tab returned to Voice. The [ATK tests](../scripts/native/atspi/entry_test.c) cover fractional changes with identical text, duplicate suppression and retirement.
+
+**Measured with Blood 0.0.25 on private Xvfb.** From 0 dB, Home followed immediately by Tab and Shift+Tab returned focus in 0.76 seconds in one run. Orca spoke “Voice, slider, Silent” without repeating the old value. It also announced “−100 percent” at the lower bound.
+
+**Reader limitation.** On initial focus the installed Orca also spoke “−20 percent” for −12 dB. Its `ax_value.py` computes current divided by the span without subtracting the lower bound. The bridge preserves the signed numbers. Setting values directly through AT-SPI requires host support beyond Blood's desktop press and focus actions. Physical devices, Wayland slider speech and the LinX console are outside this gallery check.
+
+**Measured against the previous accessible gallery at `f2beeb2`.** One Linux release build per version grew from 1,821,200 to 1,829,392 bytes. In one private Xvfb run per build, ten alternating Up and Down presses on Voice produced ten successful presentations each. Process CPU per key was 10.45 → 11.19 ms, including 9.31 → 9.91 ms in presentation. RSS after input was 236,744 → 236,924 KiB. The native interposer counted 1,921 active allocation requests per run. Each three-second focused idle interval recorded one wake, zero presentations and zero allocations. These short samples do not establish a sustained cost. The [mark test](../linux/atspi/slider_tests.blood) also checked a change from −12 to −12.25 with identical text, mark removal and zero Blood allocations in 100 warmed cache scans.
+
+To reproduce, save the previous accessible executable as `$BASE`. Run each command under the shared lock. The AT-SPI check stages a temporary SDK copy for the Blood tests and runs the ATK checks before opening a private window.
+
+```sh
+lock="$HOME/.cache/blood-heavy.lock"
+flock --close "$lock" scripts/native/build accessible
+flock --close "$lock" scripts/native/atspi/check
+flock --close "$lock" scripts/native/theme/check --slider-speech
+flock --close "$lock" scripts/native/theme/check --slider-cost "$BASE"
+flock --close "$lock" scripts/native/theme/check --slider-cost
+```
 
 ## Measurements
 

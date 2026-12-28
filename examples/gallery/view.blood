@@ -223,7 +223,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
             v.rect("split",ui.Box { w: .Fixed(layout.divider),h: .Fill,style: line })
             v.col("pane",ui.Box { h: .Fill,w: .Fill,style: panel }) { mut v =>
                 v.row("header",ui.Box { h: .Fixed(HEADER_HEIGHT),pad: ui.Insets { left: pad.left, right: pad.right },align: .Center }) { mut v =>
-                    v.text("title",if s.focus.view.active { "Popover" } else { title(s.page) },title_style)
+                    v.text("title",if s.inputs.active { "Inputs" } else if s.loading.active { "Loading" } else if s.content.active { "Content" } else if s.labels.active { "Labels" } else if s.media.active { "Media" } else if s.choices.active { "Routing" } else if s.actions.active { "Actions" } else if s.notifications.active { "Notifications" } else if s.surfaces.active { "Surfaces" } else if s.focus.view.active { "Popover" } else { title(s.page) },title_style)
                     v.describe_heading()
                     v.space()
                     if s.focus.view.active { options_trigger(mut v,s,p) }
@@ -231,9 +231,38 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                         plasma.toggle(mut v,"tokens","Tokens",plasma.ToggleSpec { pressed: s.tokens.open },p,.ShowTokens,"Theme tokens")
                         v.spacer("gap",.Fixed(p.tokens.space.stack),.Fixed(1.0))
                     } else {
-                        if s.page == 1 {
+                        if s.page == 5 && !s.typography.open {
+                            if s.inputs.active { plasma.button(mut v,"inputs","Back",.Quiet,p,.Inputs(.Back)) }
+                            else { plasma.button(mut v,"inputs","Inputs",.Normal,p,.Inputs(.Show)) }
+                            v.spacer("inputs-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.content.active {
+                            plasma.button(mut v,"content","Back",.Quiet,p,.Content(.Back))
+                            v.spacer("content-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.page == 6 && !s.notifications.active {
+                            if s.labels.active { plasma.button(mut v,"labels","Back",.Quiet,p,.Labels(.Back)) }
+                            else { plasma.button(mut v,"labels","Labels",.Normal,p,.Labels(.Show)) }
+                            v.spacer("labels-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.page == 9 {
+                            if s.loading.active { plasma.button(mut v,"loading","Back",.Quiet,p,.Loading(.Back)) }
+                            else if s.media.active { plasma.button(mut v,"media","Back",.Quiet,p,.Media(.Back)) }
+                            else { plasma.button(mut v,"media","Media",.Normal,p,.Media(.Show)) }
+                            v.spacer("media-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.page == 2 {
+                            if s.choices.active { plasma.button(mut v,"choices","Back",.Quiet,p,.Choices(.Back)) }
+                            else { plasma.button(mut v,"choices","Choices",.Normal,p,.Choices(.Show)) }
+                            v.spacer("choices-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.page == 1 && !s.actions.active && !s.surfaces.active {
                             plasma.toggle(mut v,"menus","Menus",plasma.ToggleSpec { pressed: s.menus.active },p,.Menus(.Toggle))
                             v.spacer("menus-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
+                        }
+                        if s.page == KEYBOARD {
+                            plasma.toggle(mut v,"commands","Commands",plasma.ToggleSpec { pressed: s.commands.active },p,.Commands(.Toggle),"Command palette")
+                            v.spacer("commands-gap",.Fixed(p.metrics().stack),.Fixed(1.0))
                         }
                         if s.page == 4 {
                             plasma.toggle(mut v,"motion","Motion",plasma.ToggleSpec { pressed: s.motion.active },p,.Motion)
@@ -254,8 +283,18 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                 v.scroll("body${s.page}",box) { mut v =>
                     if s.page == 0 && s.tokens.open { token_example(s.tokens,mut v,p) }
                     else if s.page == 0 { appearance(s,mut v,p) }
+                    else if s.notifications.active { notification_example(s.notifications,mut v,p,inner) }
+                    else if s.inputs.active { inputs_example(s.inputs,mut v,p) }
+                    else if s.loading.active { loading_example(s.loading,mut v,p,inner) }
+                    else if s.content.active { content_example(s.content,mut v,p,inner) }
+                    else if s.labels.active { labels_example(s.labels,mut v,p) }
+                    else if s.media.active { media_example(s.media,s.artwork,mut v,p,inner) }
+                    else if s.choices.active { choices_example(s.choices,mut v,p) }
+                    else if s.actions.active { actions_example(s.actions,mut v,p) }
+                    else if s.surfaces.active { surface_example(s.surfaces,mut v,p,inner) }
                     else if s.shows_menus() { menus_example(s.menus,s.root,mut v,p,s.ui_scale) }
                     else if s.page == SLIDER { slider_example(s.mixer,mut v,p,inner) }
+                    else if s.shows_commands() { commands_example(s.commands,mut v,p) }
                     else if s.page == KEYBOARD { keyboard_example(s.keys,mut v,p,s.hebrew ?? false) }
                     else if s.page == MANAGEMENT { management_example(s.management,s.root.current(),mut v,p) }
                     else if s.page == FOCUS && s.focus.view.active { options_example(mut v,s.focus.view,p) }
@@ -265,7 +304,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                     else if s.page == FOCUS { focus_example(s.focus,s.root,mut v,p) }
                     else if s.page == OVERLAY { overlay_preview(s,mut v,p,inner) }
                     else { examples(s,mut v,p,inner) }
-                    if s.page == 6 { sorted_jobs(s,mut v,p) }
+                    if s.page == 6 && !s.labels.active && !s.notifications.active { sorted_jobs(s,mut v,p) }
                 }
             }
         }
@@ -274,7 +313,7 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
             v.row("status",ui.Box { h: .Fixed(21.0),pad: ui.Insets.xy(14.0,0.0),align: .Center }) { mut v =>
                 v.text("version","Plasma UI  0.2.0",footer)
                 v.space()
-                v.text("toolchain","Blood 0.0.24",footer)
+                v.text("toolchain","Blood 0.0.25",footer)
             }
         }
     }
@@ -284,14 +323,18 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     s.root.render(mut v,"shell",s.preferences(),s.system) { mut v,move p,move plane =>
         if plane is .Content {
             workspace(s,mut v,p)
+            if s.notifications.active { notification_float(s,mut v,p) }
+            if s.surfaces.active && s.root.depth() == 0 { surface_float(s,mut v,p) }
             if s.shows_menus() { menus_layer(s.menus,s.root,mut v,p,s.ui_scale) }
             if s.focus.view.active && s.root.overlay_count() != 0 { options_panel(mut v,s,p) }
             else if s.page == FOCUS && !s.focus.placement.active && s.root.overlay_count() != 0 { focus_tip(s.root,mut v,p) }
         }
         if plane is .Layer(owner) {
+            if s.surfaces.active { surface_panel(s,owner,mut v,p) }
             if s.page == MANAGEMENT { management_dialog(s.management,owner,mut v,p) }
             if s.focus.view.active { options_panel(mut v,s,p) }
             else if s.page == FOCUS { focus_dialog(s.focus,s.root,owner,mut v,p) }
+            if s.shows_commands() { commands_layer(s.commands,s.root,mut v,p) }
             if s.page == 8 { show_alert(s,owner,mut v,p) }
         }
     }

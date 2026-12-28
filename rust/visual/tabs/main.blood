@@ -1,0 +1,47 @@
+namespace tabs
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        let window = ui.Window.open(472.0,334.0,"Plasma UI · Parity",ui.tokens.Theme.Dark,ui.SurfaceMode.Standard {})
+        if !window.is_open() { return 2 }
+        defer window.close()
+        let _ = window.set_min_size(472.0,334.0)
+        let scene = ui.Scene.new<BoardMsg>(472.0,334.0)
+        let board = Board {}
+        let events = [ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }; 32]
+        scene.invalidate()
+        loop {
+            let kind = scene.step_host_with(board,mut window,board_draw)
+            if !(kind is .Idle) || window.has_pending_submit() {
+                let active = scene.wants_frame()
+                let _ = window.present(mut scene,kind,active)
+            }
+            if !window.poll_inputs_with(2000,mut events,mut scene,mut board,ui.OutlineText {},board_draw,board_on) { break }
+        }
+    }
+    0
+}
+
+pub struct Board {
+    mode: u64 = 0
+    profile: u64 = 0
+}
+@derive(Copy)
+pub enum BoardMsg { Cycle, Pick(u64) }
+pub fn board_on(mut b: Board, move msg: BoardMsg, move cmds: ui.Cmds<BoardMsg>) -> ui.Cmds<BoardMsg> {
+    match msg {
+        .Cycle => b.mode = (b.mode+1)%3
+        .Pick(i) => { b.profile = i; cmds.focus(plasma.tab_id(ui.key("sample").child("tabs"),i)) }
+    }
+    move cmds
+}
+pub fn board_draw(b: Board, mut v: ui.View<BoardMsg>) {
+    let p = match b.mode { 1 => plasma.Palette.light(), 2 => plasma.Palette.contrast(), _ => plasma.Palette {} }
+    let base = v.style(ui.Style { bg: .Some(plasma.ink(p.background)) })
+    v.col("sample",ui.Box { h: .Fill, pad: ui.Insets.all(16.0), gap: 8.0, style: base }) { mut v =>
+        plasma.tabs(mut v,"tabs",["General","Devices","Accounts"],b.profile,p,{ i => .Pick(i) })
+        v.row("actions",ui.Box { h: .Fixed(p.metrics().control) }) { mut v =>
+            plasma.button_with(mut v,"theme","Theme",plasma.ButtonSpec { kind: .Primary, width: .Fixed(104.0) },p,.Cycle)
+        }
+    }
+}

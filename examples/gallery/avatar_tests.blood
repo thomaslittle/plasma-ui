@@ -1,0 +1,101 @@
+namespace gallery.tests
+
+priv fn avatar_paint(w: ui.Scene<u64>, id: ui.Id, expected: str) -> bool {
+    let target = if expected.len == 0 { id } else { id.child("initials") }
+    let .Some(node) = w.slab.v.decl.find(target) else { return false }
+    let i = node.to_u64()
+    if w.slab.v.decl.text_len[i].to_u64() != expected.len { return false }
+    let at = w.slab.v.decl.text_at[i].to_u64()
+    for j in 0..expected.len {
+        if w.slab.v.decl.bytes[at+j] != expected.byte(j) { return false }
+    }
+    true
+}
+
+priv fn draw_avatar(upload: u64, mut v: ui.View<u64>) {
+    let person = plasma.Avatar { name: " Ada Lovelace ", initials: "AL",
+        image: ui.ImageId { raw: upload.to_u32() } }
+    v.row("people",ui.Box {}) { mut v =>
+        person.render(mut v,"author",32.0,plasma.Palette {})
+    }
+}
+
+test "avatar keeps one named square leaf when an upload replaces initials" {
+    let w = ui.Scene.new<u64>(180.0,64.0)
+    let shell = ui.FakeShell {}
+    let id = ui.key("people").child("author")
+    for upload in [0u64,7u64,0u64] {
+        w.invalidate()
+        let _ = w.step_with(upload,mut shell,ui.OutlineText {},draw_avatar)
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w == 32.0 && r.h == 32.0
+        assert w.a11y.speak(id) == "Ada Lovelace, image" && w.control(id) is .None
+        assert w.a11y.node(id.child("initials")) is .None
+        if upload == 0 {
+            assert w.slab.v.decl.images.len() == 0 && avatar_paint(w,id,"AL")
+        } else {
+            assert w.slab.v.decl.images.len() == 1 && avatar_paint(w,id,"")
+            let photo = w.slab.v.decl.images[0]
+            assert photo.image.raw == 7 && w.slab.v.decl.id[photo.node.to_u64()] == id
+        }
+    }
+}
+
+priv fn draw_avatar_group(limit: u64, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: .Compact }
+    let people = [
+        plasma.Avatar { name: "", initials: "李" },
+        plasma.Avatar { name: "Sam", initials: "Too long" },
+        plasma.Avatar { name: "  ", initials: "" }
+    ]
+    v.col("team",ui.Box {}) { mut v =>
+        plasma.avatar_group(mut v,"members",people,limit,28.0,p)
+        plasma.avatar_group(mut v,"empty",[],limit,28.0,p)
+        for bad in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+            people[0].render(mut v,"invalid",bad,p)
+            plasma.avatar_group(mut v,"bad",people,limit,bad,p)
+        }
+        people[0].render(mut v,"",28.0,p)
+        plasma.avatar_group(mut v,"",people,limit,28.0,p)
+    }
+}
+
+test "avatar group bounds the visible prefix and names overflow and placeholders" {
+    let w = ui.Scene.new<u64>(240.0,80.0)
+    let shell = ui.FakeShell {}
+    let team = ui.key("team")
+    let row = team.child("members")
+    let first = row.index(0).child("avatar")
+    let second = row.index(1).child("avatar")
+    let third = row.index(2).child("avatar")
+    let more = row.child("overflow")
+    for limit in [2u64,0u64,10u64] {
+        w.invalidate()
+        let _ = w.step_with(limit,mut shell,ui.OutlineText {},draw_avatar_group)
+        assert w.rect_of(team.child("empty")) is .None && w.rect_of(team.child("bad")) is .None
+        assert w.rect_of(team.child("invalid")) is .None && w.rect_of(team.child("")) is .None
+        if limit == 0 {
+            assert w.rect_of(first) is .None && avatar_paint(w,more,"+3")
+            assert w.a11y.speak(more) == "3 more people, image"
+        } else {
+            assert avatar_paint(w,first,"李")
+            // Blood's debug speak() substitutes '?' for each non-ASCII byte.
+            let .Some(person) = w.a11y.node(first) else { assert false; return }
+            let names = w.a11y.curr.name_bytes()
+            let expected = "李"
+            assert person.role is .Image && person.label_len.to_u64() == expected.len
+            for j in 0..expected.len { assert names[person.label_at.to_u64()+j] == expected.byte(j) }
+            assert avatar_paint(w,second,"?") && w.a11y.speak(second) == "Sam, image"
+            if limit == 2 {
+                assert w.a11y.node(third) is .None && avatar_paint(w,more,"+1")
+                assert w.a11y.speak(more) == "1 more person, image"
+                let last = w.rect_of(second) ?? ui.Rect.zero()
+                let count = w.rect_of(more) ?? ui.Rect.zero()
+                assert last.right() < count.x && count.w == 28.0
+            } else {
+                assert w.rect_of(more) is .None && avatar_paint(w,third,"?")
+                assert w.a11y.speak(third) == "Unknown person, image"
+            }
+        }
+    }
+}

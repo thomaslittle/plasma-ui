@@ -1,0 +1,65 @@
+namespace plasma
+
+/// None means the total is unknown. The parent advances phase through
+/// 0..1 once per round trip and can stop its timer under reduced motion.
+@derive(Copy)
+pub struct ProgressSpec {
+    current: Option<f32> = .None
+    maximum: f32 = 1.0
+    length: f32 = 160.0
+    phase: f32 = 0.0
+    reduced: bool = false
+}
+
+/// Stable semantic target in both modes, distinct from a passive level meter.
+pub fn progress_id(root: ui.Id) -> ui.Id { root.child("plasma-progress") }
+
+priv fn progress_text(text: str) -> bool {
+    if text.trim_view().len() == 0 { return false }
+    for i in 0..text.len {
+        let b = text.byte(i)
+        if b < 32u8 || b == 127u8 { return false }
+    }
+    true
+}
+
+/// Supply localized value text in both modes. Reject invalid measurements
+/// instead of displaying a clamped range alongside inconsistent value text.
+/// Unknown progress has a description but no invented numeric value.
+pub fn progress<Msg>(mut v: ui.View<Msg>, key: str, label: str, formatted: str, spec: ProgressSpec, p: Palette) {
+    if !progress_text(key) || !progress_text(label) || !progress_text(formatted) { return }
+    let w = spec.length
+    if !std.f32.is_finite(w) || w <= 2.0 || w > ui.MAX_LAYOUT_F32 { return }
+    let h = p.metrics().gap
+    let span = w-2.0
+    let start = 0.0f32
+    let end = span
+    if spec.current is .Some(n) {
+        if !std.f32.is_finite(spec.maximum) || spec.maximum <= 0.0 ||
+            !std.f32.is_finite(n) || n < 0.0 || n > spec.maximum { return }
+        end = span*(n/spec.maximum)
+    } else {
+        let t = if spec.reduced || !std.f32.is_finite(spec.phase) { 0.5f32 }
+            else { 1.0-(2.0*ui.clamp01(spec.phase)-1.0).abs() }
+        let width = span*0.28
+        start = (span-width)*t
+        end = start+width
+    }
+    let rtl = v.rtl()
+    let a = if rtl { w-1.0-end } else { 1.0+start }
+    let b = if rtl { w-1.0-start } else { 1.0+end }
+    let y = h*0.5
+    v.stack(key,ui.Box { w: .Fixed(w),h: .Fixed(h) }) { mut v =>
+        v.canvas_static("plasma-progress",ui.Size { w,h }) { mut c =>
+            // Keep the track boundary visible even at zero completion.
+            c.line(ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(w,y),ui.canvas.StrokeStyle { width: h,ink: ink(p.track) })
+            c.line(ui.canvas.Pt.new(1.0,y),ui.canvas.Pt.new(w-1.0,y),ui.canvas.StrokeStyle { width: h-2.0,ink: ink(p.control) })
+            if b > a {
+                c.line(ui.canvas.Pt.new(a,y),ui.canvas.Pt.new(b,y),ui.canvas.StrokeStyle { width: h-2.0,ink: ink(p.accent) })
+            }
+        }
+        v.describe_image(label)
+        v.describe(ui.READ_ONLY,formatted)
+        if spec.current is .Some(n) { v.describe_range(n,0.0,spec.maximum) }
+    }
+}

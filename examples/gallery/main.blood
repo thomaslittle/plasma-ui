@@ -8,6 +8,44 @@ pub fn sample_id(page: u64) -> ui.Id { body_id(page).child("sample") }
 
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     if !s.root.attached() { return move cmds }
+    if msg is .Inputs(_) {
+        if s.page == 5 && !s.typography.open && s.root.depth() == 0 {
+            if move msg is .Inputs(event) { s.inputs.handle(move event,mut cmds) }
+        }
+        return move cmds
+    }
+    if msg is .Content(event) {
+        if s.page == 3 && s.root.depth() == 0 { s.content.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Labels(event) {
+        if s.page == 6 && !s.notifications.active && s.root.depth() == 0 { s.labels.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Notify(event) {
+        if s.page == 6 && !s.labels.active && s.root.depth() == 0 { notify_event(mut s.notifications,event,mut cmds,std.perf.now_ns()) }
+        return move cmds
+    }
+    if msg is .Loading(event) {
+        if s.page == 9 && !s.media.active && s.root.depth() == 0 { s.loading.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Media(event) {
+        if s.page == 9 && !s.loading.active && s.root.depth() == 0 { s.media.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Choices(event) {
+        if s.page == 2 && s.root.depth() == 0 { s.choices.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Actions(event) {
+        if s.page == 1 && !s.surfaces.active && s.root.depth() == 0 { s.actions.handle(event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Surface(event) {
+        if s.page == 1 && !s.actions.active { surface_event(mut s,event,mut cmds) }
+        return move cmds
+    }
     if msg is .Manage(owner,event) {
         if s.page == MANAGEMENT { s.management.handle(mut s.root,owner,event,mut cmds) }
         return move cmds
@@ -23,7 +61,11 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         return move cmds
     }
     if msg is .Menus(event) {
-        if s.page == 1 { s.menus.handle(mut s.root,s.ui_scale,event,mut cmds) }
+        if s.page == 1 && !s.actions.active && !s.surfaces.active { s.menus.handle(mut s.root,s.ui_scale,event,mut cmds) }
+        return move cmds
+    }
+    if msg is .Commands(_) {
+        if s.page == KEYBOARD && move msg is .Commands(event) { s.commands.handle(mut s.root,move event,mut cmds) }
         return move cmds
     }
     if s.page == 8 { alert_event(mut s,msg,mut cmds) }
@@ -144,17 +186,23 @@ pub fn prepare(mut state: State, mut window: ui.Window, mut scene: ui.Scene<Msg>
     needs { AppearanceHost, ui.WindowHost, plasma.typeset.Host } {
     schedule.invalidate(appearance.sync(mut state,mut window))
     if !schedule.visible() { return false }
+    if state.notifications.active { schedule.invalidate(notification_tick(mut state.notifications,scene,now)) }
+    if state.surfaces.active { schedule.invalidate(surface_tick(mut state,scene,now)) }
     timer.alert.advance(mut state,mut scene,now)
     state.motion.advance(mut scene,now)
+    if state.loading.active { schedule.invalidate(state.loading.advance(now)) }
     schedule.invalidate(timer.advance(mut state,now))
     schedule.invalidate(state.prepare_direction(mut window))
+    if state.media.active { schedule.invalidate(state.artwork.prepare(mut window)) }
+    else { state.artwork.prepared = false }
     schedule.invalidate(state.prepare_text(mut window,scene))
     schedule.begin(mut scene)
 }
 
 pub fn poll_delay(state: State, appearance: Appearance, timer: DemoClock,
     schedule: plasma.WindowSchedule, now: u64) -> u64 {
-    let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup())
+    let visual = state.motion.slide.wakeup().join(state.motion.knob.wakeup()).join(timer.interval.wakeup()).join(timer.alert.wakeup()).join(state.surfaces.wakeup())
+        .join(state.notifications.queue.wakeup()).join(state.loading.clock.wakeup())
     appearance.wait_ms(schedule.wakeup(visual).wait_ms(now,IDLE_MS))
 }
 
@@ -166,6 +214,7 @@ pub fn main() -> u8 {
         if !window.is_open() { return 2 }
         defer window.close()
         state.ui_scale = window.ui_scale()
+        defer state.artwork.close(mut window)
         defer state.typography.close(mut window)
         defer appearance.close()
         let _ = window.set_min_size(480.0,470.0)
@@ -178,6 +227,7 @@ pub fn main() -> u8 {
             if prepare(mut state,mut window,mut scene,mut appearance,mut timer,mut schedule,std.perf.now_ns()) {
                 let kind = scene.step_host_with(state,mut window,draw)
                 settle_menus(mut state,mut scene)
+                settle_commands(mut state,mut scene)
                 let next = scene.wants_frame()
                 let frame = plasma.FrameRequest { kind,pending: window.has_pending_submit(),active: next }
                 if schedule.take_present(frame) {
@@ -191,9 +241,10 @@ pub fn main() -> u8 {
             }
             let after = std.perf.now_ns()
             let wait = poll_delay(state,appearance,timer,schedule,after)
-            if state.page == 8 || state.shows_menus() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
+            if state.inputs.active || state.notifications.active || state.surfaces.active || state.page == 8 || state.shows_menus() || state.shows_commands() || (state.page == FOCUS && (state.root.depth() > 0 || state.focus.placement.active || state.focus.view.active)) {
                 let count = window.poll_window(wait,mut events,mut scene,ui.OutlineText {})
                 for i in 0..count {
+                    if state.inputs.active && filter_inputs(mut state,mut scene,window,events[i]) { continue }
                     if filter_layer(mut state,mut scene,events[i]) { continue }
                     if !window.route_event_with(events[i],mut scene,mut state,draw,on) { return 0 }
                     settle_focus(mut state,mut scene)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the opt-in 0.0.24 UI host in a new temporary workspace member."""
+"""Install the opt-in 0.0.25 UI host in a new temporary workspace member."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -41,7 +41,7 @@ def insert(path, marker, extra):
 def prepare(ui):
     for name, expected in PINS.items():
         if hashlib.sha256((ui / name).read_bytes()).hexdigest() != expected:
-            raise SystemExit(f'Review the Blood 0.0.24 activation adapter before changing {name}')
+            raise SystemExit(f'Review the Blood 0.0.25 activation adapter before changing {name}')
     linux = ui / 'linux'
     xml = protocol()
     for mode, suffix in [('client-header', 'h'), ('private-code', 'inc')]:

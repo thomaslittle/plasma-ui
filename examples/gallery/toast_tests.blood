@@ -1,0 +1,92 @@
+namespace gallery.tests
+
+priv struct ToastFixture {
+    toast: plasma.Toast
+    compact: bool = false
+    result: u64 = 0
+}
+
+priv fn draw_toast(s: ToastFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    v.col("column",ui.Box {}) { mut v =>
+        s.toast.render(mut v,"toast",p,1u64,2u64)
+    }
+}
+
+priv fn toast_press(mut s: ToastFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.result = msg
+    move cmds
+}
+
+test "toast priority reserves assertive validation for errors" {
+    let info = plasma.Toast { title: "Ready" }
+    let saved = plasma.Toast { title: "Saved", tone: .Success }
+    let warning = plasma.Toast { title: "Low space", tone: .Warning }
+    let error = plasma.Toast { title: "Save failed", tone: .Error }
+    assert info.priority() is .Status && saved.priority() is .Status
+    assert warning.priority() is .Status && error.priority() is .Validation
+}
+
+test "toast keeps heading, detail and localized actions inside a compact column" {
+    let root = ui.key("column").child("toast")
+    let copy = root.child("copy")
+    let action = plasma.toast_action_id(root)
+    let dismiss = plasma.toast_dismiss_id(root)
+    for width in [260.0f32,280.0f32,600.0f32] {
+        for compact in [false,true] {
+            let s = ToastFixture { compact, toast: plasma.Toast { title: "Guardado", tone: .Success,
+                detail: "Perfil actualizado.", action: "Deshacer", dismiss: "Cerrar" } }
+            let w = ui.Scene.new<u64>(width,200.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_toast)
+            assert w.a11y.speak(copy.child("title")) == "Guardado, heading"
+            assert w.a11y.speak(copy.child("detail")) == "Perfil actualizado., text"
+            assert w.a11y.speak(action) == "Deshacer, button"
+            assert w.a11y.speak(dismiss) == "Cerrar, button"
+            let panel = w.rect_of(root) ?? ui.Rect.zero()
+            let title = w.rect_of(copy.child("title")) ?? ui.Rect.zero()
+            let detail = w.rect_of(copy.child("detail")) ?? ui.Rect.zero()
+            let a = w.rect_of(action) ?? ui.Rect.zero()
+            let d = w.rect_of(dismiss) ?? ui.Rect.zero()
+            assert panel.x >= 0.0 && panel.right() <= width && panel.w <= 420.0 && panel.h <= 144.0
+            assert title.h > 0.0 && detail.h > 0.0 && title.bottom() <= detail.y && detail.bottom() <= a.y
+            assert a.y == d.y && a.right() <= d.x
+            for r in [title,detail,a,d] {
+                assert r.x >= panel.x && r.right() <= panel.right() && r.y >= panel.y && r.bottom() <= panel.bottom()
+            }
+            for r in [a,d] { assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET }
+            w.input_with(mut s,.Key { key: .Tab },draw_toast,toast_press)
+            assert w.focused() == action && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Enter },draw_toast,toast_press)
+            assert s.result == 1
+            w.input_with(mut s,.Key { key: .Tab },draw_toast,toast_press)
+            assert w.focused() == dismiss && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Space },draw_toast,toast_press)
+            assert s.result == 2
+        }
+    }
+}
+
+test "toast dismissal stays reachable when the action is disabled or absent" {
+    let root = ui.key("column").child("toast")
+    let action = plasma.toast_action_id(root)
+    let dismiss = plasma.toast_dismiss_id(root)
+    let s = ToastFixture { toast: plasma.Toast { title: "Offline", action: "Retry", disabled: true } }
+    let w = ui.Scene.new<u64>(260.0,160.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_toast)
+    assert w.a11y.speak(action) == "Retry, button, dimmed" && w.control(action) is .None
+    assert w.a11y.speak(dismiss) == "Dismiss, button"
+    assert w.a11y.node(root.child("copy").child("detail")) is .None
+    w.input_with(mut s,.Activate { id: action },draw_toast,toast_press)
+    assert s.result == 0
+    w.input_with(mut s,.Key { key: .Tab },draw_toast,toast_press)
+    assert w.focused() == dismiss
+    s.toast = plasma.Toast { title: "Ready" }
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_toast)
+    assert w.a11y.node(action) is .None && w.rect_of(action) is .None
+    assert w.focused() == dismiss && w.a11y.speak(dismiss) == "Dismiss, button"
+    w.input_with(mut s,.Activate { id: dismiss },draw_toast,toast_press)
+    assert s.result == 2
+}

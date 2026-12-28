@@ -1,0 +1,274 @@
+namespace gallery.tests
+
+priv fn hc_card(host: ui.Id, trigger: ui.Id, open: u64 = 300u64, close: u64 = 100u64, grace: u64 = 200u64) -> plasma.HoverCard {
+    plasma.HoverCard.new(host,trigger,"profile",plasma.Placement { gap: 6.0 },open,close,grace)
+}
+
+test "hover card delays open and cancels stale wakes and timers" {
+    let host = ui.key("hcard-delay")
+    let trigger = host.child("trigger")
+    let card = hc_card(host,trigger)
+    let state = plasma.HoverCardState.new()
+    assert !state.visible() && !state.dismissed()
+    let .Some(open) = card.hover(mut state,true) else { assert false; return }
+    assert open.open() && open.delay_ns() == 300u64
+    assert card.hover(mut state,true) is .None
+    assert card.wake(mut state,open) && state.visible()
+    assert !card.wake(mut state,open)
+    let .Some(close) = card.hover(mut state,false) else { assert false; return }
+    assert !close.open() && close.delay_ns() == 100u64
+    assert card.hover(mut state,true) is .None && state.visible()
+    assert !card.wake(mut state,close) && state.visible()
+    let .Some(close2) = card.hover(mut state,false) else { assert false; return }
+    assert card.wake(mut state,close2) && !state.visible()
+    assert card.hover(mut state,false) is .None
+    let .Some(first) = card.hover(mut state,true) else { assert false; return }
+    assert card.hover(mut state,false) is .None
+    assert !card.wake(mut state,first) && !state.visible()
+    let .Some(second) = card.hover(mut state,true) else { assert false; return }
+    assert card.hover(mut state,false) is .None
+    let .Some(third) = card.hover(mut state,true) else { assert false; return }
+    assert !card.wake(mut state,second)
+    assert card.wake(mut state,third) && state.visible()
+
+    let capped = hc_card(host,trigger,std.u64.MAX,std.u64.MAX,std.u64.MAX)
+    let other = plasma.HoverCardState.new()
+    let .Some(cap_open) = capped.hover(mut other,true) else { assert false; return }
+    assert cap_open.delay_ns() == plasma.HOVER_CARD_MAX_OPEN_NS
+    assert capped.wake(mut other,cap_open)
+    let .Some(cap_close) = capped.hover(mut other,false) else { assert false; return }
+    assert cap_close.delay_ns() == plasma.HOVER_CARD_MAX_GRACE_NS
+}
+
+test "hover card corridor joins all orientations and stays bounded" {
+    let trigger = ui.Rect.new(160.0,100.0,40.0,20.0)
+    let below = ui.Rect.new(150.0,132.0,60.0,50.0)
+    let above = ui.Rect.new(150.0,38.0,60.0,50.0)
+    let right = ui.Rect.new(212.0,85.0,80.0,50.0)
+    let left = ui.Rect.new(48.0,85.0,100.0,50.0)
+    let cases = [below,above,right,left]
+    for panel in cases {
+        let .Some(strip) = plasma.hover_corridor(trigger,panel) else { assert false; return }
+        let mid_x = strip.x+strip.w*0.5
+        let mid_y = strip.y+strip.h*0.5
+        assert strip.contains(mid_x,mid_y) && plasma.hover_corridor_contains(trigger,panel,mid_x,mid_y)
+        assert !strip.contains(panel.x+2.0,panel.y+2.0)
+        assert !strip.contains(trigger.x+2.0,trigger.y+2.0)
+    }
+    assert plasma.hover_corridor(trigger,below) == .Some(ui.Rect.new(160.0,120.0,40.0,12.0))
+    assert plasma.hover_corridor(trigger,above) == .Some(ui.Rect.new(160.0,88.0,40.0,12.0))
+    assert plasma.hover_corridor(trigger,right) == .Some(ui.Rect.new(200.0,100.0,12.0,20.0))
+    assert plasma.hover_corridor(trigger,left) == .Some(ui.Rect.new(148.0,100.0,12.0,20.0))
+    assert plasma.hover_corridor(trigger,ui.Rect.new(160.0,120.0,40.0,30.0)) is .None
+    assert plasma.hover_corridor(trigger,ui.Rect.new(240.0,132.0,50.0,40.0)) is .None
+    assert plasma.hover_corridor(trigger,ui.Rect.new(170.0,108.0,30.0,30.0)) is .None
+    assert plasma.hover_corridor(trigger,ui.Rect.new(150.0,140.0,0.0,30.0)) is .None
+    assert plasma.hover_corridor(trigger,ui.Rect.new(std.f32.NAN,140.0,50.0,30.0)) is .None
+    let neighbor = ui.Rect.new(208.0,100.0,40.0,20.0)
+    assert !plasma.hover_corridor_contains(trigger,below,neighbor.x+2.0,neighbor.y+2.0)
+}
+
+test "hover card travel cancels grace in every orientation and never blocks neighbors" {
+    let trigger = ui.Rect.new(160.0,100.0,40.0,20.0)
+    let below = ui.Rect.new(150.0,132.0,60.0,50.0)
+    let above = ui.Rect.new(150.0,38.0,60.0,50.0)
+    let right = ui.Rect.new(212.0,85.0,80.0,50.0)
+    let left = ui.Rect.new(48.0,85.0,100.0,50.0)
+    for panel in [below,above,right,left] {
+        let host = ui.key("hcard-travel")
+        let card = hc_card(host,host.child("trigger"),300u64,100u64,200u64)
+        let state = plasma.HoverCardState.new()
+        let .Some(open) = card.pointer(mut state,180.0,110.0,trigger,.None) else { assert false; return }
+        assert open.open() && open.delay_ns() == 300u64
+        assert card.wake(mut state,open) && state.visible()
+        assert card.pointer(mut state,181.0,111.0,trigger,.Some(panel)) is .None
+        let .Some(strip) = plasma.hover_corridor(trigger,panel) else { assert false; return }
+        let mid_x = strip.x+strip.w*0.5
+        let mid_y = strip.y+strip.h*0.5
+        let .Some(grace) = card.pointer(mut state,mid_x,mid_y,trigger,.Some(panel)) else { assert false; return }
+        assert !grace.open() && grace.delay_ns() == 200u64
+        assert card.pointer(mut state,strip.x+strip.w*0.25,strip.y+strip.h*0.25,trigger,.Some(panel)) is .None
+        assert card.pointer(mut state,panel.x+panel.w*0.5,panel.y+panel.h*0.5,trigger,.Some(panel)) is .None
+        assert !card.wake(mut state,grace) && state.visible()
+        let .Some(close) = card.pointer(mut state,-5.0,-5.0,trigger,.Some(panel)) else { assert false; return }
+        assert !close.open() && close.delay_ns() == 100u64
+        assert card.wake(mut state,close) && !state.visible()
+        let .Some(reopen) = card.pointer(mut state,180.0,110.0,trigger,.Some(panel)) else { assert false; return }
+        assert card.wake(mut state,reopen) && state.visible()
+        let .Some(grace2) = card.pointer(mut state,mid_x,mid_y,trigger,.Some(panel)) else { assert false; return }
+        assert card.wake(mut state,grace2) && !state.visible()
+        let .Some(reopen2) = card.pointer(mut state,180.0,110.0,trigger,.Some(panel)) else { assert false; return }
+        assert card.wake(mut state,reopen2) && state.visible()
+        let side_x = if panel.x > trigger.x { 140.0f32 } else { 220.0f32 }
+        let side_y = if panel.y > trigger.y { 80.0f32 } else { 140.0f32 }
+        let .Some(away) = card.pointer(mut state,side_x,side_y,trigger,.Some(panel)) else { assert false; return }
+        assert !away.open() && away.delay_ns() == 100u64
+        assert card.wake(mut state,away) && !state.visible()
+    }
+}
+
+test "hover card keyboard focus retention and escape latch stay consistent" {
+    let host = ui.key("hcard-keys")
+    let trigger = host.child("trigger")
+    let card = hc_card(host,trigger,300u64,100u64,200u64)
+    let state = plasma.HoverCardState.new()
+    // Focus opens immediately; leaving schedules close, returning cancels it.
+    assert card.focus(mut state,true) is .None && state.visible()
+    let .Some(close) = card.focus(mut state,false) else { assert false; return }
+    assert !close.open() && close.delay_ns() == 100u64
+    assert card.focus(mut state,true) is .None && state.visible()
+    assert !card.wake(mut state,close) && state.visible()
+    assert card.hover(mut state,true) is .None && state.visible()
+    assert card.focus(mut state,false) is .None && state.visible()
+    let .Some(hover_close) = card.hover(mut state,false) else { assert false; return }
+    assert !hover_close.open() && hover_close.delay_ns() == 100u64
+    assert card.content(mut state,true) is .None && state.visible()
+    assert !card.wake(mut state,hover_close) && state.visible()
+    let .Some(content_close) = card.content(mut state,false) else { assert false; return }
+    assert card.focus(mut state,true) is .None && state.visible()
+    assert !card.wake(mut state,content_close) && state.visible()
+    let .Some(last_close) = card.focus(mut state,false) else { assert false; return }
+    assert card.wake(mut state,last_close) && !state.visible()
+
+    // Escape latches across hover and focus until all three regions leave.
+    assert card.focus(mut state,true) is .None && state.visible()
+    assert card.hover(mut state,true) is .None && state.visible()
+    assert card.escape(mut state) is .None && !state.visible() && state.dismissed()
+    assert card.focus(mut state,true) is .None && !state.visible()
+    assert card.focus(mut state,false) is .None && !state.visible() && state.dismissed()
+    assert card.hover(mut state,false) is .None && !state.visible() && !state.dismissed()
+    let .Some(open) = card.hover(mut state,true) else { assert false; return }
+    assert open.open() && open.delay_ns() == 300u64
+    assert card.escape(mut state) is .None && !state.visible() && state.dismissed()
+    assert !card.wake(mut state,open) && !state.visible()
+    assert card.hover(mut state,false) is .None && !state.visible() && !state.dismissed()
+    let .Some(again) = card.hover(mut state,true) else { assert false; return }
+    assert card.wake(mut state,again) && state.visible()
+
+    // Explicit keyboard activation toggles immediately and latches while hovered.
+    assert card.activate(mut state) is .None && !state.visible() && state.dismissed()
+    assert card.activate(mut state) is .None && state.visible() && !state.dismissed()
+    assert card.activate(mut state) is .None && !state.visible() && state.dismissed()
+    assert card.hover(mut state,false) is .None && !state.visible() && !state.dismissed()
+    assert card.focus(mut state,true) is .None && state.visible()
+    assert card.activate(mut state) is .None && !state.visible() && state.dismissed()
+    assert card.focus(mut state,true) is .None && !state.visible()
+    assert card.focus(mut state,false) is .None && !state.visible() && !state.dismissed()
+    assert card.focus(mut state,true) is .None && state.visible()
+
+    let root = plasma.RootView.new(ui.key("hcard-window"))
+    let owner = root.current()
+    let other = plasma.RootView.new(ui.key("hcard-other"))
+    let stale = plasma.HoverCardState.new()
+    let .Some(pending) = card.hover(mut stale,true) else { assert false; return }
+    assert !card.release(mut stale,root,owner)
+    assert card.wake(mut stale,pending) && stale.visible()
+    assert !card.release(mut stale,root,owner) && stale.visible()
+    assert card.release(mut stale,root,other.current()) && !stale.visible()
+    root.close()
+    let dropped = plasma.HoverCardState.new()
+    let .Some(dead) = card.hover(mut dropped,true) else { assert false; return }
+    assert card.release(mut dropped,root,owner)
+    assert !card.wake(mut dropped,dead) && !dropped.visible()
+    assert !dropped.dismissed()
+}
+
+struct HoverCardFixture {
+    root: plasma.RootView = plasma.RootView.new(ui.key("hcard-root"))
+    card: plasma.HoverCard = fixture_card()
+    state: plasma.HoverCardState = plasma.HoverCardState.new()
+    offer: Option<plasma.Placed> = .None
+    owner: Option<plasma.FocusScope> = .None
+    show_trigger: bool = true
+    reverse: bool = false
+    twice: bool = false
+    presses: u64 = 0
+}
+
+priv fn hover_card_view(s: HoverCardFixture, mut v: ui.View<u64>) {
+    let dir = if s.reverse { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let shell_style = plasma.direction_style(mut v,dir)
+    let shell = v.open_stack("host",ui.Box { style: shell_style,h: .Fill })
+    defer v.end(move shell)
+    if s.show_trigger { v.button("trigger","Profile",1) }
+    let owner = match s.owner { .Some(o) => o, .None => s.root.current() }
+    let drawn = s.card.render(s.state,mut v,s.root,owner,s.offer,plasma.Palette {}) { mut v, move _out =>
+        let p = plasma.Palette {}
+        let text_style = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+        v.text_box("body","Studio profile",.Fill,.Hug,text_style)
+        v.button("details","Open details",2)
+    }
+    if s.twice {
+        let duplicate = s.card.render(s.state,mut v,s.root,owner,s.offer,plasma.Palette {}) { mut v, move _out =>
+            v.text("duplicate","Duplicate",ui.StyleId.none())
+        }
+        assert !duplicate
+    }
+    let _ = drawn
+}
+
+priv fn hover_card_on(mut s: HoverCardFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    if msg == 2u64 { s.presses = s.presses+1u64 }
+    move cmds
+}
+
+test "hover card renders anchored interactive content and rejects unusable state" {
+    let s = HoverCardFixture {}
+    let w = ui.Scene.new<u64>(360.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    let host = ui.key("host")
+    let trigger = host.child("trigger")
+    let panel = s.card.panel()
+    let details = panel.child("details")
+    assert s.card.trigger_id() == trigger
+    assert w.rect_of(panel) is .None
+    let .Some(offer) = s.card.at(w,ui.Size { w: 200.0,h: 120.0 }) else { assert false; return }
+    s.offer = .Some(offer)
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .None
+    let .Some(open) = s.card.hover(mut s.state,true) else { assert false; return }
+    assert s.card.wake(mut s.state,open) && s.state.visible()
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    let .Some(area) = w.rect_of(trigger) else { assert false; return }
+    let .Some(r) = w.rect_of(panel) else { assert false; return }
+    let .Some(hit) = w.rect_of(details) else { assert false; return }
+    assert r == offer.rect && r.y == area.bottom()+6.0
+    assert hit.x >= r.x && hit.right() <= r.right() && hit.y >= r.y && hit.bottom() <= r.bottom()
+    assert w.a11y.node(details) is .Some(_) && w.a11y.node(panel.child("body")) is .Some(_)
+    w.input_with(mut s,.Activate { id: details },hover_card_view,hover_card_on)
+    assert s.presses == 1u64
+
+    s.offer = .None
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .None
+    s.offer = .Some(offer)
+    let other = plasma.RootView.new(ui.key("hcard-outsider"))
+    s.owner = .Some(other.current())
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .None
+    s.owner = .None
+    s.show_trigger = false
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .None
+    s.show_trigger = true
+    s.twice = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .Some(_)
+    s.twice = false
+    s.root.close()
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hover_card_view)
+    assert w.rect_of(panel) is .None
+}
+
+priv fn fixture_card() -> plasma.HoverCard {
+    plasma.HoverCard.new(ui.key("host"),ui.key("host").child("trigger"),"profile",
+        plasma.Placement { gap: 6.0 },300_000_000u64,180_000_000u64,500_000_000u64)
+}

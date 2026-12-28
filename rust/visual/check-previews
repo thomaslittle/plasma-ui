@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export out
+out=$(mktemp -d)
+echo "Private gallery and paired tab captures in $out"
+trap 'rm -f "$out/blood"' EXIT
+flock --close "$HOME/.cache/blood-heavy.lock" bash -ec '
+visual/build-blood "$out/blood" tabs
+cargo build --offline --locked -j 1 -p plasma-gallery --features scene-audit
+trap "cargo build --offline --locked -j 1 -p plasma-gallery" EXIT
+python3 visual/tab_pairs.py "$out" --ref --port
+python3 visual/preview_pages.py "$out" --audit
+'

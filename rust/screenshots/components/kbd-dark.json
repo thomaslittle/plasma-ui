@@ -1,0 +1,107 @@
+[
+  {
+    "role": "TextRun",
+    "value": "kbd"
+  },
+  {
+    "role": "TextInput",
+    "on_action": [
+      "Focus",
+      "SetValue"
+    ],
+    "label": "Filter components",
+    "value": "kbd",
+    "placeholder": "Filter components"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Kbd"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Dark",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Light",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Contrast",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Compact",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Linux",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Windows",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "macOS",
+    "toggled": "False"
+  },
+  {
+    "role": "Group",
+    "label": "Control + K"
+  },
+  {
+    "role": "Group",
+    "label": "Alt + Tab"
+  },
+  {
+    "role": "Group",
+    "label": "Super + Shift + Right arrow"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Copy code"
+  }
+]

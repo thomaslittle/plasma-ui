@@ -1,0 +1,20 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum TextKind { Display, Heading, Body, Caption, Code }
+
+/// A passive, wrapping text block. Width defaults to the available line.
+pub fn typography<Msg>(mut v: ui.View<Msg>, key: str, text: str, kind: TextKind, p: Palette,
+    width: ui.Sizing = .Fill) {
+    if key.len == 0 || text.len == 0 { return }
+    let scale = p.tokens.type_scale
+    let style = match kind {
+        .Display => type_style(mut v,scale.display,ui.FACE_SEMIBOLD,p.text)
+        .Heading => type_style(mut v,scale.heading,ui.FACE_SEMIBOLD,p.text)
+        .Body => type_style(mut v,scale.body,ui.FACE_REGULAR,p.text)
+        .Caption => type_style(mut v,scale.caption,ui.FACE_MEDIUM,p.muted)
+        .Code => type_style(mut v,scale.body,ui.FACE_MONO,p.text)
+    }
+    v.text_box(key,text,width,.Hug,style)
+    if kind is .Heading || kind is .Display { v.describe_heading() }
+}

@@ -1,0 +1,72 @@
+namespace gallery
+
+priv fn descriptions(width: f32, mut v: ui.View<bool>) {
+    v.col("viewport",ui.Box.fill()) { mut v =>
+        v.col("host",ui.Box { w: .Fixed(width) }) { mut v =>
+            plasma.description_list(mut v,"info",[
+                plasma.Description { key: "a",term: "Format",value: "Uncompressed stereo audio" },
+                plasma.Description { key: "b",term: " ",value: "No term" },
+                plasma.Description { key: "c",term: "No value",value: "  " },
+                plasma.Description { key: "d",term: "Duration",value: "02:40" }
+            ],width,plasma.Palette {},80.0,140.0)
+        }
+    }
+}
+
+test "description pairs stack below their offer and preserve reading order" {
+    let w = ui.Scene.new<bool>(320.0,400.0)
+    let sh = ui.FakeShell {}
+    let root = ui.key("viewport").child("host").child("info")
+    let term = root.child("a").child("description-term")
+    let value = root.child("a").child("description-value")
+    let breakpoint = 220.0+plasma.Palette {}.metrics().gap
+    for width in [breakpoint,breakpoint-1.0,120.0] {
+        w.invalidate()
+        let _ = w.step_with(width,mut sh,ui.OutlineText {},descriptions)
+        let a = w.rect_of(term) ?? ui.Rect.zero()
+        let b = w.rect_of(value) ?? ui.Rect.zero()
+        let next = w.rect_of(root.child("d")) ?? ui.Rect.zero()
+        if width == breakpoint { assert a.w == 80.0 && a.right() < b.x && a.y == b.y }
+        else { assert a.bottom() <= b.y && a.w == width && b.x == a.x }
+        assert b.right() <= width && next.y >= b.bottom()
+        assert w.a11y.speak(term) == "Format, text"
+        assert w.a11y.speak(value) == "Uncompressed stereo audio, text"
+        assert w.a11y.node(root.child("b")) is .None && w.a11y.node(root.child("c")) is .None
+        assert w.control(term) is .None && w.control(value) is .None
+    }
+}
+
+test "queue removal restores focus and ignores stale actions across themes and densities" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            for width in [480.0f32,820.0f32] {
+                let s = State { page: 3,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: content_link() },draw,on)
+                action_step(mut w,s)
+                let item = plasma.item_id(mix_item())
+                let remove = plasma.item_action_id(mix_item())
+                let restore = plasma.empty_action_id(body_id(3).child("empty"))
+                assert w.focused() == item && s.content.selected
+                let details = body_id(3).child("details")
+                let meta = details.child("body").child("metadata")
+                let frame = w.rect_of(meta.child("art")) ?? ui.Rect.zero()
+                let term = w.rect_of(meta.child("info").child("format").child("description-term")) ?? ui.Rect.zero()
+                assert frame.w > 0.0 && frame.right() < term.x && term.w > 0.0
+                w.input_with(mut s,.Activate { id: remove },draw,on)
+                action_step(mut w,s)
+                assert s.content.removed && w.focused() == restore && w.control(item) is .None
+                ui.dispatch_with(mut w,mut s,.Content(.Repeat),draw,on)
+                ui.dispatch_with(mut w,mut s,.Content(.Select),draw,on)
+                assert !s.content.repeat && !s.content.selected
+                w.input_with(mut s,.Activate { id: restore },draw,on)
+                action_step(mut w,s)
+                assert !s.content.removed && s.content.selected && w.focused() == item
+                ui.dispatch_with(mut w,mut s,.Content(.Back),draw,on)
+                action_step(mut w,s)
+                assert !s.content.active && w.focused() == content_link()
+            }
+        }
+    }
+}

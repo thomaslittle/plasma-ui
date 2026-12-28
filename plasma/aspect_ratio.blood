@@ -1,0 +1,27 @@
+namespace plasma
+
+/// Largest frame inside both available dimensions. Ratio is width / height.
+/// Reject unusable offers and ratios instead of emitting a zero-sized subtree.
+pub fn aspect_size(bounds: ui.Size, ratio: f32) -> Option<ui.Size> {
+    if !std.f32.is_finite(ratio) || ratio <= 0.0 { return .None }
+    let w = bounds.w
+    let h = bounds.h
+    if !std.f32.is_finite(w) || !std.f32.is_finite(h) ||
+        w <= 0.0 || h <= 0.0 || w > ui.MAX_LAYOUT_F32 || h > ui.MAX_LAYOUT_F32 { return .None }
+    // Compare in double precision so even extreme f32 products stay finite.
+    let width = h.to_f64()*ratio.to_f64()
+    if width <= w.to_f64() { w = width.to_f32() }
+    else { h = (w.to_f64()/ratio.to_f64()).to_f32() }
+    if w <= 0.0 || h <= 0.0 { return .None }
+    .Some(ui.Size { w,h })
+}
+
+/// Pass the space remaining after padding and siblings. Fill children follow
+/// the fitted stack. Oversized fixed children are clipped, not rescaled.
+@inline
+pub fn aspect_ratio<Msg>(mut v: ui.View<Msg>, key: str, bounds: ui.Size, ratio: f32,
+    body: |mut ui.View<Msg>| -> ()) {
+    let .Some(size) = aspect_size(bounds,ratio) else { return }
+    let style = v.style(ui.Style { clip_children: true })
+    v.stack(key,ui.Box { w: .Fixed(size.w),h: .Fixed(size.h),style },body)
+}

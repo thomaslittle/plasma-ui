@@ -1,0 +1,112 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct TagFixture {
+    compact: bool = false
+    selected: bool = false
+    hits: u64 = 0
+}
+
+priv fn draw_tags(s: TagFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let locked = plasma.TagSpec { selected: true, disabled: true }
+    let live = plasma.TagSpec { selected: s.selected }
+    v.col("tags",ui.Box { gap: 4.0, pad: ui.Insets.all(6.0) }) { mut v =>
+        plasma.removable_tag(mut v,"locked","Pinned","Remove Pinned",locked,p,100u64,100u64)
+        plasma.removable_tag(mut v,"audio","Audio","Remove Audio",live,p,1u64,2u64)
+        plasma.tag(mut v,"video","Video",plasma.TagSpec {},p,4u64)
+        plasma.removable_tag(mut v,"other","Other","  ",live,p,8u64,100u64)
+        plasma.tag(mut v,"blank","  ",live,p,100u64)
+    }
+}
+
+priv fn tag_hit(mut s: TagFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.hits += msg
+    if msg == 1 { s.selected = !s.selected }
+    move cmds
+}
+
+test "tag selection and named removal have independent targets and keyboard focus" {
+    let root = ui.key("tags")
+    let audio = root.child("audio")
+    let face = plasma.tag_id(audio)
+    let close = plasma.tag_remove_id(audio)
+    let video = plasma.tag_id(root.child("video"))
+    for compact in [false,true] {
+        let s = TagFixture { compact }
+        let w = ui.Scene.new<u64>(320.0,180.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tags)
+        assert w.a11y.speak(face) == "Audio, button, unchecked"
+        assert w.a11y.speak(close) == "Remove Audio, button"
+        assert w.a11y.speak(video) == "Video, button, unchecked"
+        assert w.rect_of(plasma.tag_remove_id(root.child("video"))) is .None
+        assert w.rect_of(plasma.tag_remove_id(root.child("other"))) is .None
+        assert w.rect_of(root.child("blank")) is .None
+        let a = w.rect_of(face) ?? ui.Rect.zero()
+        let b = w.rect_of(close) ?? ui.Rect.zero()
+        assert a.w >= plasma.MIN_TARGET && a.right() <= b.x
+        assert a.h == b.h && b.w == b.h && b.h >= plasma.MIN_TARGET
+        w.input_with(mut s,.Key { key: .Tab },draw_tags,tag_hit)
+        assert w.focused() == face && w.focus_visible()
+        w.input_with(mut s,.Key { key: .Space },draw_tags,tag_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tags)
+        assert s.hits == 1 && s.selected && w.focused() == face
+        assert w.a11y.speak(face) == "Audio, button, checked"
+        w.input_with(mut s,.Key { key: .Tab },draw_tags,tag_hit)
+        assert w.focused() == close && w.focus_visible()
+        w.input_with(mut s,.Key { key: .Enter },draw_tags,tag_hit)
+        assert s.hits == 3 && s.selected
+        w.input_with(mut s,.Key { key: .Tab },draw_tags,tag_hit)
+        assert w.focused() == video
+        w.input_with(mut s,.Activate { id: video },draw_tags,tag_hit)
+        assert s.hits == 7
+        let x = b.x+b.w*0.5
+        let y = b.y+b.h*0.5
+        w.input_with(mut s,.Down { x,y },draw_tags,tag_hit)
+        w.input_with(mut s,.Up { x,y },draw_tags,tag_hit)
+        assert s.hits == 9 && s.selected
+        w.input_with(mut s,.Activate { id: face },draw_tags,tag_hit)
+        assert s.hits == 10 && !s.selected
+        w.input_with(mut s,.Activate { id: close },draw_tags,tag_hit)
+        assert s.hits == 12 && !s.selected
+    }
+}
+
+test "disabled tag preserves selection and blocks both actions" {
+    let s = TagFixture {}
+    let w = ui.Scene.new<u64>(320.0,180.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tags)
+    let root = ui.key("tags").child("locked")
+    let face = plasma.tag_id(root)
+    let close = plasma.tag_remove_id(root)
+    assert w.a11y.speak(face) == "Pinned, button, checked, dimmed"
+    assert w.a11y.speak(close) == "Remove Pinned, button, dimmed"
+    for id in [face,close] {
+        assert w.control(id) is .None
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },draw_tags,tag_hit)
+        w.input_with(mut s,.Up { x,y },draw_tags,tag_hit)
+        w.input_with(mut s,.Activate { id },draw_tags,tag_hit)
+        assert s.hits == 0 && w.focused() != id
+    }
+}
+
+test "warmed tag redraws alternate selection without heap allocations" {
+    let s = TagFixture {}
+    let w = ui.Scene.new<u64>(320.0,180.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_tags,tag_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tags)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_tags,tag_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_tags)
+    }
+    assert before == std.perf.heap_allocs() && s.hits == 120
+}

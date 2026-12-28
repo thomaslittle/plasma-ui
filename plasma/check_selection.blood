@@ -1,0 +1,29 @@
+namespace plasma
+
+@derive(Copy)
+pub struct CheckItem {
+    checked: bool
+    disabled: bool = false
+}
+
+/// Summarize enabled children only. An empty selection starts unchecked.
+pub fn check_summary(items: [CheckItem]) -> CheckState {
+    let checked = false
+    let unchecked = false
+    for i in 0..items.len {
+        if items[i].disabled { continue }
+        if items[i].checked { checked = true } else { unchecked = true }
+        if checked && unchecked { return .Mixed }
+    }
+    if checked { .Checked } else { .Unchecked }
+}
+
+/// Read every output from the same snapshot taken before parent activation.
+pub fn check_all(items: [CheckItem], at: u64) -> bool {
+    if at >= items.len { return false }
+    if items[at].disabled { return items[at].checked }
+    !(check_summary(items) is .Checked)
+}
+
+/// The actionable leaf under a checkbox or checkbox_with root.
+pub fn checkbox_id(root: ui.Id) -> ui.Id { root.child("control") }

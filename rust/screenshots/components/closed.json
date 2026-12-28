@@ -1,0 +1,77 @@
+[
+  {
+    "role": "TextRun",
+    "value": "collapsible"
+  },
+  {
+    "role": "TextInput",
+    "on_action": [
+      "Focus",
+      "SetValue"
+    ],
+    "label": "Filter components",
+    "value": "collapsible",
+    "placeholder": "Filter components"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Collapsible"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Dark",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Light",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Contrast",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Compact",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Recording options",
+    "expanded": false
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Copy code"
+  }
+]

@@ -1,0 +1,190 @@
+namespace gallery.tests
+
+test "tooltip waits 500 ms on hover and opens immediately on keyboard focus" {
+    let tip = plasma.Tooltip.new()
+    assert !tip.visible() && tip.wakeup() is .Idle
+    let t0 = 1_000_000_000u64
+    assert !tip.observe(t0,plasma.TooltipInput { hover: true }) && !tip.visible()
+    let deadline = t0 + 500_000_000u64
+    assert tip.wakeup() == ui.Wakeup.At { deadline_ns: deadline }
+    assert tip.wakeup().wait_ms(t0,5000) == 500
+    assert !tip.observe(deadline-1u64,plasma.TooltipInput { hover: true }) && !tip.visible()
+    assert tip.wakeup() == ui.Wakeup.At { deadline_ns: deadline }
+    assert tip.observe(deadline,plasma.TooltipInput { hover: true }) && tip.visible()
+    assert tip.wakeup() is .Idle
+    assert !tip.observe(deadline+10_000_000_000u64,plasma.TooltipInput { hover: true }) && tip.visible()
+    assert tip.observe(deadline+10_000_000_001u64,plasma.TooltipInput {}) && !tip.visible()
+    assert tip.wakeup() is .Idle
+    assert tip.observe(deadline+20_000_000_000u64,plasma.TooltipInput { focus: true }) && tip.visible()
+    assert tip.wakeup() is .Idle
+    assert tip.observe(deadline+20_000_000_001u64,plasma.TooltipInput {}) && !tip.visible()
+    tip.reset()
+    assert !tip.visible() && tip.wakeup() is .Idle
+    assert !tip.observe(0u64,plasma.TooltipInput { hover: true }) && !tip.visible()
+    assert tip.wakeup() == ui.Wakeup.At { deadline_ns: 500_000_000u64 }
+    assert tip.observe(500_000_000u64,plasma.TooltipInput { hover: true }) && tip.visible()
+    let quick = plasma.Tooltip.new()
+    assert !quick.observe(10u64,plasma.TooltipInput { hover: true })
+    assert quick.observe(20u64,plasma.TooltipInput { hover: true, focus: true }) && quick.visible() && quick.wakeup() is .Idle
+    assert !quick.observe(30u64,plasma.TooltipInput { focus: true }) && quick.visible()
+    assert quick.observe(40u64,plasma.TooltipInput {}) && !quick.visible()
+}
+
+test "tooltip escape latches until leave or blur and rearms only after release" {
+    let t = plasma.Tooltip.new()
+    assert !t.observe(0u64,plasma.TooltipInput { hover: true })
+    assert !t.dismiss() && t.wakeup() is .Idle
+    assert !t.observe(600_000_000u64,plasma.TooltipInput { hover: true }) && !t.visible() && t.wakeup() is .Idle
+    assert !t.observe(700_000_000u64,plasma.TooltipInput {}) && !t.visible()
+    assert !t.observe(700_000_001u64,plasma.TooltipInput { hover: true }) && !t.visible()
+    let due = 700_000_001u64 + 500_000_000u64
+    assert t.wakeup() == ui.Wakeup.At { deadline_ns: due }
+    assert t.observe(due,plasma.TooltipInput { hover: true }) && t.visible()
+    assert t.dismiss() && !t.visible() && !t.dismiss() && t.wakeup() is .Idle
+    for now in [due+1u64,due+1_000_000_000u64,due+60_000_000_000u64] {
+        assert !t.observe(now,plasma.TooltipInput { hover: true }) && !t.visible() && t.wakeup() is .Idle
+    }
+    let focus = plasma.Tooltip.new()
+    assert focus.observe(10u64,plasma.TooltipInput { focus: true }) && focus.visible()
+    assert focus.dismiss() && !focus.observe(20u64,plasma.TooltipInput { focus: true }) && !focus.visible()
+    assert focus.wakeup() is .Idle
+    assert !focus.observe(30u64,plasma.TooltipInput {})
+    assert focus.observe(31u64,plasma.TooltipInput { focus: true }) && focus.visible()
+    let both = plasma.Tooltip.new()
+    assert both.observe(100u64,plasma.TooltipInput { hover: true, focus: true }) && both.visible()
+    assert both.dismiss() && !both.visible()
+    assert !both.observe(200u64,plasma.TooltipInput { hover: true }) && !both.visible()
+    assert !both.observe(300u64,plasma.TooltipInput { focus: true }) && !both.visible()
+    assert !both.observe(400u64,plasma.TooltipInput {}) && !both.visible()
+    assert both.observe(500u64,plasma.TooltipInput { focus: true }) && both.visible()
+    assert both.dismiss()
+    both.reset()
+    assert !both.visible()
+    assert both.observe(600u64,plasma.TooltipInput { focus: true }) && both.visible()
+    let idle = plasma.Tooltip.new()
+    assert !idle.dismiss() && !idle.observe(0u64,plasma.TooltipInput { hover: true })
+    assert idle.observe(500_000_000u64,plasma.TooltipInput { hover: true }) && idle.visible()
+    let blur = plasma.Tooltip.new()
+    assert blur.observe(10u64,plasma.TooltipInput { hover: true, focus: true }) && blur.visible()
+    assert blur.observe(20u64,plasma.TooltipInput { hover: true }) && !blur.visible()
+    assert blur.wakeup() == ui.Wakeup.At { deadline_ns: 20u64+500_000_000u64 }
+    assert blur.observe(20u64+500_000_000u64,plasma.TooltipInput { hover: true }) && blur.visible()
+    let mixed = plasma.Tooltip.new()
+    assert !mixed.observe(0u64,plasma.TooltipInput { hover: true })
+    assert mixed.observe(500_000_000u64,plasma.TooltipInput { hover: true }) && mixed.visible()
+    assert !mixed.observe(500_000_001u64,plasma.TooltipInput { hover: true, focus: true }) && mixed.visible()
+    assert !mixed.observe(500_000_002u64,plasma.TooltipInput { hover: true }) && mixed.visible()
+    let edge = plasma.Tooltip.new()
+    assert !edge.observe(std.u64.MAX-100u64,plasma.TooltipInput { hover: true })
+    assert edge.wakeup() == ui.Wakeup.At { deadline_ns: std.u64.MAX }
+    assert !edge.observe(std.u64.MAX-1u64,plasma.TooltipInput { hover: true })
+    assert edge.observe(std.u64.MAX,plasma.TooltipInput { hover: true }) && edge.visible()
+}
+
+struct TipFixture {
+    root: plasma.RootView = plasma.RootView.new(ui.key("tip-fixture"))
+    visible: bool = false
+    offer: Option<plasma.Placed> = .None
+    tip: str = "Opens the help page."
+    last: u64 = 0
+}
+
+priv fn tip_view(s: TipFixture, mut v: ui.View<u64>) {
+    let host = ui.key("host")
+    let p = plasma.Palette {}
+    let stack = v.open_stack("host",ui.Box.fill())
+    defer v.end(move stack)
+    v.col("area",ui.Box { pad: ui.Insets.all(12.0), gap: 4.0 }) { mut v =>
+        v.button("help","Help",1)
+        plasma.Tooltip.describe(mut v,s.tip)
+        v.button("target","Target",2)
+        plasma.button_with(mut v,"locked","Locked",plasma.ButtonSpec { disabled: true },p,3)
+        plasma.Tooltip.describe(mut v,"Unavailable during preview.")
+    }
+    if s.visible {
+        let portal = plasma.Portal { host, origin: host.child("area").child("help"), owner: s.root.current() }
+        let _ = plasma.Tooltip.surface(mut v,s.root,"tip",portal,s.offer,s.tip,p)
+    }
+}
+
+priv fn tip_update(mut s: TipFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.last = msg
+    move cmds
+}
+
+test "tooltip surface passes pointer input through and keeps trigger names and Tab order" {
+    let s = TipFixture {}
+    let w = ui.Scene.new<u64>(360.0,220.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    let host = ui.key("host")
+    let trigger = host.child("area").child("help")
+    let target = host.child("area").child("target")
+    let locked = host.child("area").child("locked")
+    let panel = host.child("tip").child("panel")
+    assert w.a11y.speak(trigger) == "Help, button, Opens the help page."
+    assert w.a11y.speak(target) == "Target, button"
+    assert w.a11y.speak(locked) == "Locked, button, Unavailable during preview., dimmed"
+    assert w.a11y.node(panel) is .None
+    w.input_with(mut s,.Key { key: .Tab },tip_view,tip_update)
+    assert w.focused() == trigger
+    w.input_with(mut s,.Key { key: .Tab },tip_view,tip_update)
+    assert w.focused() == target
+    let spec = plasma.Placement { align: .Start }
+    s.offer = spec.at(w,trigger,ui.Size { w: 160.0,h: 32.0 })
+    s.visible = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    let .Some(out) = s.offer else { assert false; return }
+    let .Some(r) = w.rect_of(panel) else { assert false; return }
+    let .Some(a) = w.rect_of(trigger) else { assert false; return }
+    let .Some(t) = w.rect_of(target) else { assert false; return }
+    assert r == out.rect && r.y == a.bottom() && r.right() <= 360.0 && r.bottom() <= 220.0
+    assert w.a11y.node(panel) is .None && w.a11y.node(panel.child("text")) is .None
+    let x = t.x + 4.0
+    let y = t.y + 4.0
+    assert x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
+    w.input_with(mut s,.Down { x,y },tip_view,tip_update)
+    w.input_with(mut s,.Up { x,y },tip_view,tip_update)
+    assert s.last == 2 && w.focused() == target
+    w.input_with(mut s,.Key { key: .Tab },tip_view,tip_update)
+    assert w.focused() == trigger
+}
+
+test "tooltip surface stays inside tight offers and rejects missing or empty content" {
+    let s = TipFixture { visible: true }
+    let w = ui.Scene.new<u64>(120.0,60.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    let host = ui.key("host")
+    let trigger = host.child("area").child("help")
+    let panel = host.child("tip").child("panel")
+    assert w.rect_of(panel) is .None
+    let spec = plasma.Placement { align: .Start, inset: ui.Insets.all(4.0) }
+    s.offer = spec.at(w,trigger,ui.Size { w: 200.0,h: 90.0 })
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    let .Some(out) = s.offer else { assert false; return }
+    assert out.shrunk
+    let .Some(r) = w.rect_of(panel) else { assert false; return }
+    assert r == out.rect && r.x >= 4.0 && r.y >= 4.0 && r.right() <= 116.0 && r.bottom() <= 56.0
+    let .Some(text) = w.rect_of(panel.child("text")) else { assert false; return }
+    assert text.x >= r.x && text.right() <= r.right()
+    s.tip = ""
+    s.offer = spec.at(w,trigger,ui.Size { w: 80.0,h: 24.0 })
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    assert w.rect_of(panel) is .None
+    s.tip = "Opens the help page."
+    s.offer = .None
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    assert w.rect_of(panel) is .None
+    let rtl_spec = plasma.Placement { direction: .RightToLeft, align: .Start, gap: 2.0 }
+    s.offer = rtl_spec.at(w,trigger,ui.Size { w: 72.0,h: 24.0 })
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},tip_view)
+    let .Some(rtl) = s.offer else { assert false; return }
+    let .Some(rr) = w.rect_of(panel) else { assert false; return }
+    assert rr == rtl.rect
+}

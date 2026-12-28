@@ -1,0 +1,30 @@
+namespace gallery.tests
+
+test "absolute placements use physical insets without snapping, flipping or mirroring" {
+    let screen = ui.Rect.new(10.0,20.0,180.0,140.0)
+    for rtl in [false,true] {
+        let p = plasma.Placement { edge: .Start, align: .End, gap: 80.0, scale: 1.25,
+            direction: if rtl { .RightToLeft } else { .LeftToRight },
+            inset: ui.Insets { left: 9.0, right: 7.0, top: 6.0, bottom: 8.0 } }
+        let .Some(a) = p.absolute(ui.Rect.new(21.25,27.5,46.0,25.0),screen) else { assert false; return }
+        assert !a.shifted && !a.shrunk && !a.flipped && a.edge is .Start
+        assert a.rect.x == 21.25 && a.rect.y == 27.5 && a.rect.w == 46.0 && a.rect.h == 25.0
+        let .Some(b) = p.absolute(ui.Rect.new(220.0,-30.0,80.0,40.0),screen) else { assert false; return }
+        assert b.shifted && !b.shrunk && b.rect.x == 103.0 && b.rect.y == 26.0
+        let .Some(c) = p.absolute(ui.Rect.new(19.0,26.0,600.0,300.0),screen) else { assert false; return }
+        assert !c.shifted && c.shrunk && c.rect.w == 164.0 && c.rect.h == 126.0
+        let .Some(d) = p.absolute(ui.Rect.new(-1.0,500.0,164.0,126.0),screen) else { assert false; return }
+        assert !d.shrunk && d.shifted && d.rect.right() == 183.0 && d.rect.bottom() == 152.0
+    }
+}
+
+test "absolute placement rejects invalid and exhausted space and supports a one point offer" {
+    let p = plasma.Placement { inset: ui.Insets.all(4.0) }
+    let box = ui.Rect.new(0.0,0.0,9.0,9.0)
+    assert p.absolute(ui.Rect.zero(),box) is .None
+    assert p.absolute(box,ui.Rect.new(0.0,0.0,8.0,9.0)) is .None
+    assert p.absolute(box,ui.Rect.new(0.0,0.0,9.0,7.0)) is .None
+    let .Some(a) = p.absolute(box,box) else { assert false; return }
+    assert a.shifted && a.shrunk && a.rect.w == 1.0 && a.rect.h == 1.0
+    assert a.layout().pad.left == 4.0 && a.layout().pad.top == 4.0
+}

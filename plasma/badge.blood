@@ -1,0 +1,59 @@
+namespace plasma
+
+priv fn badge_valid(text: str) -> bool {
+    if text.trim_view().len() == 0 { return false }
+    for i in 0..text.len {
+        let b = text.byte(i)
+        if b < 32u8 || b == 127u8 { return false }
+    }
+    true
+}
+
+priv fn badge_box(p: Palette, style: ui.StyleId) -> ui.Box {
+    let h = p.tokens.type_scale.body + p.metrics().gap*2.0
+    ui.Box { w: .Hug, min_w: h, min_h: h, style, pad: ui.Insets.xy(p.metrics().gap,0.0),
+        align: .Center, justify: .Center }
+}
+
+/// Passive status. The visible wording is also the accessible name.
+pub fn badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, tone: Tone, p: Palette) {
+    if !badge_valid(key) || !badge_valid(label) { return }
+    let color = p.tone(tone)
+    let tile = v.style(ui.Style { corners: .Capsule, bg: .Some(p.notice_fill(color)),
+        border: .Some(ink(color)), border_w: p.tokens.interaction.stroke })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+    v.row(key,badge_box(p,tile)) { mut v =>
+        v.text("label",label,text)
+    }
+}
+
+// Blood 0.0.25 put_id_styled ends its byte buffer with the newly declared
+// text, even for an empty string. Extend only that last span, as in field_note.
+priv fn badge_decimal<Msg>(mut v: ui.View<Msg>, value: u64, overflow: bool) {
+    let digits: [u8; 21] = [0u8; 21]
+    let n = std.text.write_decimal(mut digits,0u64,value)
+    if overflow { digits[n] = 43u8; n += 1 }
+    v.decl.bytes.push_bytes(digits[0u64..n])
+    let i = v.decl.len()-1
+    v.decl.text_len[i] = v.decl.bytes.len().to_u32()-v.decl.text_at[i]
+}
+
+/// Cap only the painted number. The reader always gets "label: count".
+pub fn count_badge<Msg>(mut v: ui.View<Msg>, key: str, label: str, count: u64, limit: u64, p: Palette) {
+    if !badge_valid(key) || !badge_valid(label) { return }
+    let tile = v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if count == 0 { p.control } else { p.accent })) })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,if count == 0 { p.text } else { p.active_thumb })
+    let hidden = v.style(ui.Style { font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()),
+        skip_text_measure: true })
+    v.stack(key,ui.Box { w: .Hug }) { mut v =>
+        v.row("face",badge_box(p,tile)) { mut v =>
+            v.decorative()
+            v.text("count","",text)
+            badge_decimal(mut v,std.num.min<u64>(count,limit),count > limit)
+        }
+        // Only fixed bounds bypass host measurement in Blood 0.0.25.
+        v.text_box("label",label,.Fixed(1.0),.Fixed(1.0),hidden)
+        std.buf.push_str(mut v.decl.bytes.items,": ")
+        badge_decimal(mut v,count,false)
+    }
+}

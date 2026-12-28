@@ -1,0 +1,89 @@
+namespace gallery.tests
+
+test "bulk check ignores locked values in the summary and preserves both locked states" {
+    let on = plasma.CheckItem { checked: true }
+    let off = plasma.CheckItem { checked: false }
+    let fixed_on = plasma.CheckItem { checked: true, disabled: true }
+    let fixed_off = plasma.CheckItem { checked: false, disabled: true }
+    let locked = [fixed_on,fixed_off]
+    assert plasma.check_summary(locked) is .Unchecked
+    assert plasma.check_all(locked,0) && !plasma.check_all(locked,1)
+    assert !plasma.check_all(locked,2)
+    let none = [fixed_on,off]
+    let all = [fixed_off,on]
+    assert plasma.check_summary(none) is .Unchecked && plasma.check_all(none,1)
+    assert plasma.check_summary(all) is .Checked && !plasma.check_all(all,1)
+    let mixed = [on,fixed_off,off,fixed_on]
+    assert plasma.check_summary(mixed) is .Mixed
+    assert plasma.check_all(mixed,0) && !plasma.check_all(mixed,1)
+    assert plasma.check_all(mixed,2) && plasma.check_all(mixed,3)
+    assert !plasma.check_all(mixed,4)
+}
+
+@derive(Copy)
+priv struct BulkChecks {
+    compact: bool
+    values: [bool;3] = [true,false,false]
+    hits: u64 = 0
+}
+
+priv fn bulk_items(s: BulkChecks) -> [plasma.CheckItem;3] {
+    [
+        plasma.CheckItem { checked: s.values[0] },
+        plasma.CheckItem { checked: s.values[1] },
+        plasma.CheckItem { checked: s.values[2], disabled: true }
+    ]
+}
+
+priv fn draw_bulk(s: BulkChecks, mut v: ui.View<bool>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let items = bulk_items(s)
+    v.col("files",ui.Box {}) { mut v =>
+        plasma.checkbox_with(mut v,"all","Include files in nested folders and linked workspaces",
+            plasma.CheckboxSpec { state: plasma.check_summary(items) },p,true)
+    }
+}
+
+priv fn on_bulk(mut s: BulkChecks, move msg: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> {
+    if msg {
+        s.hits += 1
+        let items = bulk_items(s)
+        for at in 0..3u64 { s.values[at] = plasma.check_all(items,at) }
+    }
+    move cmds
+}
+
+test "wrapped parent checkbox dispatches once per keyboard, pointer and accessible activation" {
+    let root = ui.key("files").child("all")
+    let id = plasma.checkbox_id(root)
+    let copy = root.child("indicator").child("label")
+    for compact in [false,true] {
+        let s = BulkChecks { compact }
+        let w = ui.Scene.new<bool>(190.0,240.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_bulk)
+        assert w.a11y.speak(id) == "Include files in nested folders and linked workspaces, switch, mixed"
+        assert w.a11y.node(copy) is .None
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },draw_bulk,on_bulk)
+        assert w.focused() == id && w.focus_visible()
+        w.input_with(mut s,.Key { key: .Space, mods: ui.Mods {} },draw_bulk,on_bulk)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_bulk)
+        assert s.hits == 1 && s.values[0] && s.values[1] && !s.values[2]
+        assert w.focused() == id && w.focus_visible()
+        assert w.a11y.speak(id) == "Include files in nested folders and linked workspaces, switch, checked"
+        let label = w.rect_of(copy) ?? ui.Rect.zero()
+        let hit = w.rect_of(id) ?? ui.Rect.zero()
+        assert label.h > 28.0 && label.bottom() <= hit.bottom() && label.right() <= hit.right()
+        let x = label.x + 2.0
+        let y = label.bottom() - 2.0
+        w.input_with(mut s,.Down { x,y },draw_bulk,on_bulk)
+        w.input_with(mut s,.Up { x,y },draw_bulk,on_bulk)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_bulk)
+        assert s.hits == 2 && !s.values[0] && !s.values[1] && !s.values[2]
+        assert w.a11y.speak(id) == "Include files in nested folders and linked workspaces, switch, unchecked"
+        w.input_with(mut s,.Activate { id },draw_bulk,on_bulk)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_bulk)
+        assert s.hits == 3 && s.values[0] && s.values[1] && !s.values[2]
+        assert w.a11y.speak(id) == "Include files in nested folders and linked workspaces, switch, checked"
+    }
+}

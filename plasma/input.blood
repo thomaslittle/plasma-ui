@@ -1,0 +1,84 @@
+namespace plasma
+
+@derive(Copy)
+pub struct InputSpec {
+    size: ButtonSize = .Normal
+    width: ui.Sizing = .Fill
+    disabled: bool = false
+    invalid: bool = false
+    required: bool = false
+    description: ui.Id = ui.Id.none()
+    joined: bool = false
+}
+
+pub fn InputSpec.height(spec: InputSpec, p: Palette) -> f32 {
+    let m = p.metrics()
+    m.height(match spec.size {
+        .Small => m.control-4.0, .Normal => m.control, .Large => m.control+8.0
+    })
+}
+
+/// One native leaf at key. Keep read_only, selection and history on the
+/// caller's field. Apply the emitted change with field.apply_change(change).
+@inline
+pub fn input<Msg>(mut v: ui.View<Msg>, key: str, label: str, field: ui.TextField,
+    spec: InputSpec, p: Palette, send: |move ui.FieldChange| -> Msg) {
+    input_leaf(mut v,key,label,field,spec,p,{ move change => send(move change) })
+    editor_state(mut v,spec.description,spec.required,spec.invalid,false)
+}
+
+@inline
+priv fn input_leaf<Msg>(mut v: ui.View<Msg>, key: str, label: str, field: ui.TextField,
+    spec: InputSpec, p: Palette, send: |move ui.FieldChange| -> Msg) {
+    let m = p.metrics()
+    let fg = if spec.disabled { p.disabled_ink() } else { p.text }
+    let edge = if spec.invalid { p.error } else if spec.disabled { p.outline } else { p.field_edge }
+    let style = v.style(ui.Style {
+        bg: .Some(ink(p.control)), color: .Some(ink(fg)), caret_ink: .Some(ink(fg)),
+        pad: ui.Insets.xy(m.gap,m.row_pad), radius: p.tokens.corners.control,
+        font: ui.Font.sized(p.tokens.type_scale.body,ui.FACE_REGULAR),
+        border_w: p.tokens.interaction.stroke, border: .Some(if spec.joined { ui.Color.clear() } else { ink(edge) }),
+        pressed_border: .Some(ink(if spec.disabled { edge } else { p.focus }))
+    })
+    let native = ui.FieldSpec { style, w: spec.width, h: .Fixed(spec.height(p)) }
+    v.text_field(key,label,field,native,{ move change => send(move change) })
+    if spec.disabled { v.describe(ui.DISABLED,"") }
+}
+
+/// Use the editor's own ID, or input_editor_id(root) for input_with_clear.
+pub fn InputSpec.focus<Msg>(spec: InputSpec, mut cmds: ui.Cmds<Msg>, id: ui.Id) -> bool {
+    if spec.disabled || id.is_none() { return false }
+    cmds.focus(id)
+    true
+}
+
+pub fn input_editor_id(root: ui.Id) -> ui.Id { root.child("input") }
+pub fn input_clear_id(root: ui.Id) -> ui.Id { button_id(root.child("clear")) }
+
+pub fn InputSpec.can_clear(spec: InputSpec, field: ui.TextField) -> bool {
+    !spec.disabled && !field.read_only && field.value.len > 0
+}
+
+/// Handle the application's clear message as one undoable edit. Recheck the
+/// current state before removing the action and returning focus to the editor.
+pub fn InputSpec.clear<Msg>(spec: InputSpec, mut field: ui.TextField, mut cmds: ui.Cmds<Msg>, root: ui.Id) -> bool {
+    if root.is_none() || !spec.can_clear(field) { return false }
+    field.select_all()
+    if field.cut() is .Changed { return spec.focus(mut cmds,input_editor_id(root)) }
+    false
+}
+
+/// Width applies to the whole row. Supply a localized name for the clear button.
+@inline
+pub fn input_with_clear<Msg>(mut v: ui.View<Msg>, key: str, label: str, field: ui.TextField,
+    spec: InputSpec, p: Palette, send: |move ui.FieldChange| -> Msg, clear_label: str, move clear: Msg) {
+    let row = v.open_row(key,ui.Box { w: spec.width, gap: p.metrics().gap, align: .Center })
+    let editor = spec
+    editor.width = .Fill
+    input(mut v,"input",label,field,editor,p,{ move change => send(move change) })
+    if spec.can_clear(field) {
+        let action = Button { kind: .Quiet, size: spec.size }
+        action.icon(mut v,"clear",clear_label,"×",p,move clear)
+    }
+    v.end(move row)
+}

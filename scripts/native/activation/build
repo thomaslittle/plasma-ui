@@ -13,9 +13,9 @@ scripts/stage-activation "$sdk" "$stage"
 cp -R "$sdk"/pkg/{abi,color,gpu,motion,verify} "$stage/pkg/"
 mkdir "$stage/activation"
 cp scripts/native/activation/*.blood "$stage/activation/"
-cat >"$stage/workspace.blood" <<'BLOOD'
+cat >"$stage/workspace.blood" <<BLOOD
 Workspace {
-    toolchain: "0.0.24"
+    toolchain: "$BLOOD_TOOLCHAIN"
     members: [
         "activation", "pkg/abi", "pkg/color", "pkg/gpu", "pkg/motion",
         "pkg/verify", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff",

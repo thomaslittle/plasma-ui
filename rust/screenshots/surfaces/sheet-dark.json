@@ -1,0 +1,109 @@
+[
+  {
+    "role": "TextRun",
+    "value": "sheet"
+  },
+  {
+    "role": "TextInput",
+    "on_action": [
+      "Focus",
+      "SetValue"
+    ],
+    "label": "Filter components",
+    "value": "sheet",
+    "placeholder": "Filter components"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Sheet"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Dark",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Light",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Contrast",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Compact",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Details"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Copy code"
+  },
+  {
+    "role": "Group"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Close"
+  },
+  {
+    "role": "Switch",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Show peak levels",
+    "description": "Keep the highest reading visible.",
+    "toggled": "False"
+  },
+  {
+    "role": "Dialog",
+    "on_action": [
+      "Focus"
+    ],
+    "label": "Workspace details",
+    "description": "Studio  /  Local workspace"
+  },
+  {
+    "role": "Window",
+    "label": "Plasma UI \u2014 Rust gallery"
+  }
+]

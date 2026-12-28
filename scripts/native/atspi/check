@@ -13,6 +13,14 @@ tmp=$(mktemp -d)
 trap 'rm -r -- "$tmp"' EXIT
 source scripts/blood-env
 sdk=$(plasma_sdk)
+# Run the bridge's mark-only diff tests against the same staged SDK as the host.
+if [[ $# == 0 ]]; then
+    mkdir "$tmp/test"
+    plasma_stage_gallery "$sdk" "$tmp/test" accessible
+    (export PLASMA_TEST_CC="$PWD/scripts/wgpu-cc" BLOOD_CC="$PWD/scripts/native/atspi/cc" PLASMA_UI_INCLUDE="$tmp/test/pkg/ui"
+     cd "$tmp/test"
+     blood --db "$PWD/.blood" test atspi)
+fi
 clang -std=c23 -Wall -Wextra -Werror -I"$sdk/pkg/ui" scripts/native/atspi/entry_test.c \
     $(pkg-config --cflags --libs atk-bridge-2.0 atk gio-2.0) -lm -o "$tmp/entries"
 G_DEBUG=fatal-warnings "$tmp/entries"

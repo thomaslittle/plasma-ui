@@ -1,0 +1,272 @@
+namespace plasma
+
+/// Defaults stay close to native hover-card timing. Grace and close delays are
+/// capped so a stalled pointer or corrupted timer cannot hold a card forever.
+pub const HOVER_CARD_OPEN_NS: u64 = 300_000_000u64
+pub const HOVER_CARD_CLOSE_NS: u64 = 180_000_000u64
+pub const HOVER_CARD_GRACE_NS: u64 = 500_000_000u64
+pub const HOVER_CARD_MAX_OPEN_NS: u64 = 2_000_000_000u64
+pub const HOVER_CARD_MAX_GRACE_NS: u64 = 500_000_000u64
+
+fn hover_clamp(value: u64, limit: u64) -> u64 { std.num.min<u64>(value,limit) }
+
+/// Static identity, placement and timing for one hover card. The card renders
+/// through Portal at the window root; no invisible input node bridges the gap.
+pub struct HoverCard {
+    priv popup: Popup
+    priv key: str
+    priv placement: Placement
+    priv open_delay_ns: u64
+    priv close_delay_ns: u64
+    priv grace_ns: u64
+}
+
+pub fn HoverCard.new(host: ui.Id, trigger: ui.Id, move key: str,
+    placement: Placement = Placement { gap: 6.0 },
+    open_delay_ns: u64 = HOVER_CARD_OPEN_NS,
+    close_delay_ns: u64 = HOVER_CARD_CLOSE_NS,
+    grace_ns: u64 = HOVER_CARD_GRACE_NS) -> HoverCard {
+    let popup = Popup.new(host,trigger,key)
+    HoverCard { popup,key: move key,placement,
+        open_delay_ns: hover_clamp(open_delay_ns,HOVER_CARD_MAX_OPEN_NS),
+        close_delay_ns: hover_clamp(close_delay_ns,HOVER_CARD_MAX_GRACE_NS),
+        grace_ns: hover_clamp(grace_ns,HOVER_CARD_MAX_GRACE_NS) }
+}
+
+pub fn HoverCard.panel(card: HoverCard) -> ui.Id { card.popup.panel() }
+pub fn HoverCard.trigger_id(card: HoverCard) -> ui.Id { card.popup.trigger }
+
+pub fn HoverCard.place(card: HoverCard, anchor: ui.Rect, viewport: ui.Rect, size: ui.Size) -> Option<Placed> {
+    card.placement.place(anchor,viewport,size)
+}
+
+/// Anchor to the committed trigger. Recompute outside draw whenever geometry changes.
+pub fn HoverCard.at<Msg>(card: HoverCard, scene: ui.Scene<Msg>, size: ui.Size) -> Option<Placed> {
+    if card.popup.host.is_none() || card.popup.trigger.is_none() || card.popup.destination.is_none() { return .None }
+    card.placement.at(scene,card.popup.trigger,size)
+}
+
+/// A one-shot timer request. Keep the token and pass it back to `wake`.
+/// Any newer event, Escape, activation, reset or release invalidates it.
+@derive(Copy, Eq)
+pub struct HoverWake {
+    priv revision: u64
+    priv delay_ns: u64
+    priv open: bool
+}
+
+pub fn HoverWake.current(w: HoverWake, s: HoverCardState) -> bool { w.revision == s.revision }
+pub fn HoverWake.delay_ns(w: HoverWake) -> u64 { w.delay_ns }
+pub fn HoverWake.open(w: HoverWake) -> bool { w.open }
+
+/// Independent controller state for one trigger. Drawing never changes it.
+/// Host input calls the event methods; the returned wake is scheduled on the
+/// host clock. A repeated event in the same region does not disturb a timer.
+@derive(Copy)
+pub struct HoverCardState {
+    priv revision: u64 = 0
+    priv hovered: bool = false
+    priv inside: bool = false
+    priv corridor: bool = false
+    priv focused: bool = false
+    priv dismissed: bool = false
+    priv visible: bool = false
+}
+
+pub fn HoverCardState.new() -> HoverCardState { HoverCardState {} }
+pub fn HoverCardState.visible(s: HoverCardState) -> bool { s.visible }
+pub fn HoverCardState.dismissed(s: HoverCardState) -> bool { s.dismissed }
+
+/// The gap strip joining the facing edges of the trigger and an open panel.
+/// It follows the physical rectangles, so all four orientations and RTL work.
+/// The strip is bounded by the gap and by their overlapping cross span.
+pub fn hover_corridor(trigger: ui.Rect, panel: ui.Rect) -> Option<ui.Rect> {
+    if !(std.f32.is_finite(trigger.x) && std.f32.is_finite(trigger.y) &&
+        std.f32.is_finite(trigger.w) && std.f32.is_finite(trigger.h) &&
+        std.f32.is_finite(panel.x) && std.f32.is_finite(panel.y) &&
+        std.f32.is_finite(panel.w) && std.f32.is_finite(panel.h) &&
+        trigger.w > 0.0 && trigger.h > 0.0 && panel.w > 0.0 && panel.h > 0.0) { return .None }
+    let left = std.num.max<f32>(trigger.x,panel.x)
+    let right = std.num.min<f32>(trigger.right(),panel.right())
+    let top = std.num.max<f32>(trigger.y,panel.y)
+    let bottom = std.num.min<f32>(trigger.bottom(),panel.bottom())
+    if right > left {
+        let gap = panel.y-trigger.bottom()
+        if gap > 0.0 { return .Some(ui.Rect.new(left,trigger.bottom(),right-left,gap)) }
+        let above = trigger.y-panel.bottom()
+        if above > 0.0 { return .Some(ui.Rect.new(left,panel.bottom(),right-left,above)) }
+    }
+    if bottom > top {
+        let after = panel.x-trigger.right()
+        if after > 0.0 { return .Some(ui.Rect.new(trigger.right(),top,after,bottom-top)) }
+        let before = trigger.x-panel.right()
+        if before > 0.0 { return .Some(ui.Rect.new(panel.right(),top,before,bottom-top)) }
+    }
+    .None
+}
+
+pub fn hover_corridor_contains(trigger: ui.Rect, panel: ui.Rect, x: f32, y: f32) -> bool {
+    let .Some(strip) = hover_corridor(trigger,panel) else { return false }
+    strip.contains(x,y)
+}
+
+priv fn HoverCard.reevaluate(card: HoverCard, mut s: HoverCardState) -> Option<HoverWake> {
+    if s.dismissed { return .None }
+    if s.focused { s.visible = true; return .None }
+    if s.hovered || s.inside {
+        if s.visible { return .None }
+        return .Some(HoverWake { revision: s.revision,delay_ns: card.open_delay_ns,open: true })
+    }
+    if s.corridor && s.visible {
+        return .Some(HoverWake { revision: s.revision,delay_ns: card.grace_ns,open: false })
+    }
+    if s.visible {
+        return .Some(HoverWake { revision: s.revision,delay_ns: card.close_delay_ns,open: false })
+    }
+    .None
+}
+
+priv fn HoverCard.apply(card: HoverCard, mut s: HoverCardState, hovered: bool, inside: bool, corridor: bool) -> Option<HoverWake> {
+    if s.hovered == hovered && s.inside == inside && s.corridor == corridor { return .None }
+    s.hovered = hovered
+    s.inside = inside
+    s.corridor = corridor
+    if !s.focused && !hovered && !inside && !corridor { s.dismissed = false }
+    s.revision = s.revision.wrapping_add(1u64)
+    card.reevaluate(mut s)
+}
+
+/// Pointer entered or left the trigger.
+pub fn HoverCard.hover(card: HoverCard, mut s: HoverCardState, on: bool) -> Option<HoverWake> {
+    let inside = s.inside
+    let corridor = s.corridor
+    card.apply(mut s,on,inside,corridor)
+}
+
+/// Pointer entered or left the panel. Content cannot be active while hidden.
+pub fn HoverCard.content(card: HoverCard, mut s: HoverCardState, on: bool) -> Option<HoverWake> {
+    let hovered = s.hovered
+    let corridor = s.corridor
+    let inside = on && s.visible
+    card.apply(mut s,hovered,inside,corridor)
+}
+
+/// Pointer entered or left the safe corridor. It keeps the card alive for one
+/// bounded grace period, then closes if the pointer has not reached trigger or panel.
+pub fn HoverCard.corridor(card: HoverCard, mut s: HoverCardState, on: bool) -> Option<HoverWake> {
+    let hovered = s.hovered
+    let inside = s.inside
+    let corridor = on && s.visible
+    card.apply(mut s,hovered,inside,corridor)
+}
+
+/// Keyboard focus entered or left the trigger or panel. Focus opens at once
+/// and keeps the card open; leaving focuses schedules the normal close delay.
+pub fn HoverCard.focus(card: HoverCard, mut s: HoverCardState, on: bool) -> Option<HoverWake> {
+    if s.focused == on { return .None }
+    s.focused = on
+    if !on && !s.hovered && !s.inside && !s.corridor { s.dismissed = false }
+    s.revision = s.revision.wrapping_add(1u64)
+    card.reevaluate(mut s)
+}
+
+/// Resolve trigger, panel and corridor membership together from window points.
+/// Pass the panel only while it is visible. Repeated points in one region are
+/// inert and do not extend the corridor grace or reset timers.
+pub fn HoverCard.pointer(card: HoverCard, mut s: HoverCardState, x: f32, y: f32,
+    trigger: ui.Rect, panel: Option<ui.Rect>) -> Option<HoverWake> {
+    let hovered = trigger.contains(x,y)
+    let inside = if s.visible { match panel { .Some(r) => r.contains(x,y), .None => false } } else { false }
+    let corridor = if s.visible && !hovered && !inside {
+        match panel { .Some(r) => hover_corridor_contains(trigger,r,x,y), .None => false }
+    } else { false }
+    card.apply(mut s,hovered,inside,corridor)
+}
+
+/// Escape closes and latches until trigger hover, panel hover and focus all
+/// leave. An explicit assignment or fresh focus after leaving reopens normally.
+pub fn HoverCard.escape(_card: HoverCard, mut s: HoverCardState) -> Option<HoverWake> {
+    s.dismissed = s.focused || s.hovered
+    s.visible = false
+    s.inside = false
+    s.corridor = false
+    s.revision = s.revision.wrapping_add(1u64)
+    .None
+}
+
+/// Explicit keyboard toggle for Enter or Space on the trigger. Escape remains
+/// the latch path; explicit activation may reopen while still on the trigger.
+pub fn HoverCard.activate(_card: HoverCard, mut s: HoverCardState) -> Option<HoverWake> {
+    s.revision = s.revision.wrapping_add(1u64)
+    s.inside = false
+    s.corridor = false
+    if s.visible {
+        s.visible = false
+        s.dismissed = s.focused || s.hovered
+    } else {
+        s.dismissed = false
+        s.visible = true
+    }
+    .None
+}
+
+/// Apply the wake only if no newer controller event replaced it. Duplicate or
+/// stale deliveries return false and leave state untouched.
+pub fn HoverCard.wake(_card: HoverCard, mut s: HoverCardState, wake: HoverWake) -> bool {
+    if wake.revision != s.revision { return false }
+    s.revision = s.revision.wrapping_add(1u64)
+    s.visible = wake.open
+    if !wake.open {
+        s.inside = false
+        s.corridor = false
+    }
+    true
+}
+
+/// Unconditional controller cleanup when the trigger or owner is removed.
+pub fn HoverCard.reset(_card: HoverCard, mut s: HoverCardState) {
+    s.revision = s.revision.wrapping_add(1u64)
+    s.hovered = false
+    s.inside = false
+    s.corridor = false
+    s.focused = false
+    s.dismissed = false
+    s.visible = false
+}
+
+/// Clear only after the captured owner can no longer drive the window.
+pub fn HoverCard.release(card: HoverCard, mut s: HoverCardState, root: RootView, owner: FocusScope) -> bool {
+    if root.owns(owner) { return false }
+    card.reset(mut s)
+    true
+}
+
+/// Render above the trigger in the window root stack after it. Reuse Placement
+/// for the offer. Only the panel slice blocks input; the corridor is geometry,
+/// not a node, so neighboring triggers remain clickable and hoverable.
+pub fn HoverCard.render<Msg>(card: HoverCard, s: HoverCardState, mut v: ui.View<Msg>, root: RootView,
+    owner: FocusScope, offer: Option<Placed>, palette: Palette,
+    body: |mut ui.View<Msg>, move Placed| -> ()) -> bool {
+    if !s.visible || card.key.len == 0 || !root.owns(owner) { return false }
+    let .Some(out) = offer else { return false }
+    let r = out.rect
+    if !(r.w > 0.0 && r.h > 0.0 && r.x >= 0.0 && r.y >= 0.0 &&
+        std.f32.is_finite(r.right()) && std.f32.is_finite(r.bottom())) { return false }
+    let portal = Portal { host: card.popup.host,origin: card.popup.trigger,owner }
+    if portal.id(card.key) != card.popup.destination { return false }
+    let dir = if v.rtl() { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight }
+    let t = palette.tokens
+    if !portal.accepts_panel(v,root,card.key,false) { return false }
+    let pos = out.layout()
+    let outer = v.style(ui.Style { overlay: true,blocks_input: false,direction: .LeftToRight })
+    let stack = v.open_col(card.key,ui.Box { style: outer,h: .Fill,snap: true,pad: pos.pad,align: pos.align,justify: pos.justify })
+    defer v.end(move stack)
+    let style = v.style(t.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,direction: dir,
+        bg: .Some(ink(palette.surface)),radius: t.corners.panel,
+        border_w: t.interaction.stroke,border: .Some(ink(palette.outline)) }))
+    let panel = v.open_col("panel",ui.Box { style,w: .Fixed(r.w),h: .Fixed(r.h),
+        pad: ui.Insets.all(t.space.block),gap: palette.metrics().gap })
+    defer v.end(move panel)
+    body(mut v,out)
+    true
+}

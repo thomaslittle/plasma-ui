@@ -9,7 +9,7 @@ baseline = root / "blood-sources.json"
 
 def inventory(source):
     files = {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(source.glob("*.blood"))}
-    for name in ("icons.blood", "placement.blood", "popover.blood", "focus.blood", "alert.blood"):
+    for name in ("icons.blood", "placement.blood", "popover.blood", "focus.blood", "alert.blood", "surfaces.blood"):
         path = source.parent / "examples/gallery" / name
         if path.exists():
             files[f"../examples/gallery/{name}"] = sha256(path.read_bytes()).hexdigest()

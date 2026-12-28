@@ -1,0 +1,73 @@
+namespace gallery
+
+test "routing keeps one Tab stop, skips disabled routes and restores the opener" {
+    for width in [480.0f32,820.0f32] {
+        for theme in 0..3u64 {
+            for compact in [false,true] {
+                let s = State { page: 2,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: choices_link() },draw,on)
+                action_step(mut w,s)
+                let root = body_id(2)
+                let live = plasma.switch_id(root.child("mix").child("monitor"))
+                let record = plasma.switch_id(root.child("mix").child("record"))
+                let all = plasma.checkbox_id(root.child("all"))
+                let group = output_group(s.choices)
+                let order = output_order()
+                assert s.choices.active && w.focused() == live
+                action_key(mut w,mut s,.Space)
+                assert !s.choices.monitor
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == record
+                action_key(mut w,mut s,.Enter)
+                assert s.choices.record
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == all
+                action_key(mut w,mut s,.Space)
+                assert s.choices.voice && s.choices.music
+                for _ in 0..3u64 { action_key(mut w,mut s,.Tab) }
+                assert w.focused() == group.before
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == order[0].id
+                action_key(mut w,mut s,.Right)
+                assert s.choices.mono && w.focused() == order[2].id
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == group.after
+                action_key(mut w,mut s,.Tab,true)
+                assert w.focused() == order[2].id
+                action_key(mut w,mut s,.Tab,true)
+                assert w.focused() == group.before
+                action_key(mut w,mut s,.Enter)
+                assert s.choices.rtl
+                for id in [live,record,all,group.before,order[0].id,order[1].id,order[2].id,group.after] {
+                    let r = w.rect_of(id) ?? ui.Rect.zero()
+                    assert r.w >= 24.0 && r.h >= 24.0 && r.right() <= width && r.bottom() <= 449.0
+                }
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Home)
+                assert w.focused() == order[0].id && !s.choices.mono
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Space)
+                assert !s.choices.active && w.focused() == choices_link()
+            }
+        }
+    }
+}
+
+test "warm routing redraws use no Blood heap" {
+    for rtl in [false,true] {
+        let s = State { page: 2,choices: ChoiceDemo { active: true,rtl } }
+        let w = ui.Scene.new<Msg>(480.0,470.0)
+        for _ in 0..20u64 {
+            w.invalidate()
+            action_step(mut w,s)
+        }
+        let blocks = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            w.invalidate()
+            action_step(mut w,s)
+        }
+        assert std.perf.heap_allocs() == blocks
+    }
+}

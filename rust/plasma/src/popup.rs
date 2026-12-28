@@ -263,11 +263,17 @@ impl Plasma {
         id: impl Into<ElementId>,
         description: impl Into<SharedString>,
     ) -> Stateful<Div> {
-        self.panel()
-            .p(px(self.space.tight))
+        let p = self.palette();
+        div()
             .id(id)
-            .role(Role::Tooltip)
-            .child(self.label(description))
+            .bg(rgb(p.control))
+            .border_1()
+            .border_color(rgb(p.outline))
+            .rounded(px(self.corners.control))
+            .overflow_hidden()
+            .px(px(self.space.inline_gap))
+            .py(px(self.space.stack))
+            .child(self.label(description).text_size(px(self.scale.caption)))
     }
     /// Decorative rules stay out of the scene tree. A meaningful rule is a
     /// non-interactive AccessKit Splitter with explicit orientation.

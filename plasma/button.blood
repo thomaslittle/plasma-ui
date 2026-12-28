@@ -1,0 +1,76 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum ButtonSize { Small, Normal, Large }
+
+@derive(Copy, Eq)
+pub enum ButtonFocus { Normal, Strong }
+
+pub struct Button {
+    kind: Action = .Normal
+    size: ButtonSize = .Normal
+    focus: ButtonFocus = .Normal
+    disabled: bool = false
+    loading: bool = false
+    loading_label: str = "Working"
+}
+
+/// The native target within a Button.render or Button.icon scope.
+pub fn button_id(root: ui.Id) -> ui.Id { root.child("control") }
+
+pub fn Button.render<Msg>(b: Button, mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg) {
+    button_face(b,mut v,key,label,label,false,p,move msg)
+}
+
+/// Supply the action name separately from a single decorative text glyph.
+pub fn Button.icon<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, symbol: str, p: Palette, move msg: Msg) {
+    if std.text.trim_start_view(name).len() == 0 { return }
+    button_face(b,mut v,key,name,symbol,true,p,move msg)
+}
+
+priv fn button_face<Msg>(b: Button, mut v: ui.View<Msg>, key: str, name: str, symbol: str,
+    square: bool, p: Palette, move msg: Msg) {
+    let m = p.metrics()
+    let h = m.height(match b.size {
+        .Small => m.control-4.0, .Normal => m.control, .Large => m.control+8.0
+    })
+    let pad = if square { 0.0f32 } else { match b.size {
+        .Small => std.num.max<f32>(0.0,m.action_pad-2.0), .Normal => m.action_pad, .Large => m.action_pad+4.0
+    } }
+    let blocked = b.disabled || b.loading
+    let fill = if blocked { p.control } else { match b.kind {
+        .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
+    } }
+    let fg = if blocked { p.disabled_ink() } else { match b.kind {
+        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
+    } }
+    let neutral = b.kind is .Normal || b.kind is .Quiet
+    let width: ui.Sizing = if square { .Fixed(h) } else { .Hug }
+    v.stack(key,ui.Box { w: width, min_w: MIN_TARGET, h: .Fixed(h) }) { mut v =>
+        let ring = if !blocked && b.focus is .Strong { button_id(v.scope_id()) } else { ui.Id.none() }
+        let style = v.style(ui.Style {
+            bg: .Some(ink(fill)), radius: p.tokens.corners.control,
+            border: .Some(ink(if b.kind is .Normal && !blocked { p.border } else { fill })),
+            border_w: p.tokens.interaction.stroke,
+            pressed_border: .Some(ink(if blocked { fill } else if neutral { p.focus } else { fg })),
+            hover_bg: .Some(if blocked { ink(fill) } else if neutral { ink(p.hover) } else { p.filled_hover(fill,fg) }),
+            focus_for: ring,
+            font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()), pad: ui.Insets.zero()
+        })
+        v.button_box("control",name,.Fill,.Fill,style,move msg)
+        let fallback = b.loading && std.text.trim_start_view(b.loading_label).len() == 0
+        if b.loading && !fallback { v.describe(ui.DISABLED,b.loading_label) }
+        else if blocked { v.describe(ui.DISABLED,if b.loading { "Working" } else { "" }) }
+
+        // The face sizes the stack without changing the native button's name.
+        let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+        v.row("face",ui.Box { w: width, h: .Fill, justify: .Center, align: .Center,
+            pad: ui.Insets.xy(pad,0.0) }) { mut v =>
+            v.decorative()
+            if !b.loading { v.text("label",symbol,text) }
+            else if square { v.text("label","…",text) }
+            else if fallback { v.text("label","Working",text) }
+            else { v.text("label",b.loading_label,text) }
+        }
+    }
+}

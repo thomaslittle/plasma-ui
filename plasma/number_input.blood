@@ -1,0 +1,168 @@
+namespace plasma
+
+/// All amounts are signed ticks of 10^-places. Decimal conversion is exact.
+@derive(Copy)
+pub struct NumberSpec {
+    minimum: i64 = 0
+    maximum: i64 = 100
+    step: i64 = 1
+    places: u64 = 0
+    comma: bool = false
+    disabled: bool = false
+}
+
+pub fn NumberSpec.valid(s: NumberSpec) -> bool {
+    s.minimum >= -8000000 && s.maximum <= 8000000 && s.minimum <= s.maximum &&
+        s.places <= 6 && s.step >= 1 && s.step <= 65535
+}
+
+@derive(Copy)
+pub enum NumberDraft { Valid(i64), Incomplete, Invalid, Outside }
+
+/// Accept an optional sign, ASCII digits and the configured decimal separator.
+/// Bound the accumulator before multiplying even for an arbitrarily long paste.
+pub fn NumberSpec.parse(s: NumberSpec, text: str) -> NumberDraft {
+    if !s.valid() { return .Invalid }
+    if text.len == 0 { return .Incomplete }
+    let negative = text.byte(0) == 45u8
+    let start = if negative || text.byte(0) == 43u8 { 1u64 } else { 0u64 }
+    let decimal = if s.comma { 44u8 } else { 46u8 }
+    let fraction = false
+    let places = 0u64
+    let value = 0i64
+    for i in start..text.len {
+        let c = text.byte(i)
+        if c == decimal && !fraction && s.places > 0 { fraction = true; continue }
+        if c < 48u8 || c > 57u8 { return .Invalid }
+        if fraction {
+            if places >= s.places { return .Invalid }
+            places += 1
+        }
+        if value <= 8000000 { value = value*10+(c-48u8).to_u64().to_i64() }
+    }
+    if text.len == start || (fraction && places == 0) { return .Incomplete }
+    for i in places..s.places { value *= 10 }
+    if negative { value = -value }
+    if value < s.minimum || value > s.maximum { return .Outside }
+    .Valid(value)
+}
+
+pub fn NumberSpec.format(s: NumberSpec, ticks: i64) -> str {
+    if !s.valid() || ticks < s.minimum || ticks > s.maximum { return "" }
+    let magnitude = if ticks < 0 { -ticks } else { ticks }
+    let divisor = 1i64
+    for i in 0..s.places { divisor *= 10 }
+    let whole = (magnitude/divisor).to_u64()
+    let result = if ticks < 0 { "-${whole}" } else { "${whole}" }
+    if divisor > 1 { result.push(if s.comma { "," } else { "." }) }
+    while divisor > 1 {
+        divisor /= 10
+        let digit = ((magnitude/divisor)%10).to_u64()
+        result.push("0123456789"[digit..digit+1])
+    }
+    result
+}
+
+@derive(Copy)
+pub enum NumberAction { Increase, Decrease, Commit, Cancel }
+
+pub struct NumberInput {
+    priv spec: NumberSpec
+    priv committed: i64
+    priv field: ui.TextField
+}
+
+pub fn NumberInput.new(spec: NumberSpec, ticks: i64) -> Option<NumberInput> {
+    if !spec.valid() || ticks < spec.minimum || ticks > spec.maximum { return .None }
+    let field = ui.TextField {}
+    field.set(spec.format(ticks))
+    .Some(NumberInput { spec,committed: ticks,field: move field })
+}
+
+pub fn NumberInput.value(n: NumberInput) -> i64 { n.committed }
+pub fn NumberInput.text(n: NumberInput) -> view str from { n } { n.field.value }
+pub fn NumberInput.draft(n: NumberInput) -> NumberDraft { n.spec.parse(n.field.value) }
+pub fn NumberInput.disable(mut n: NumberInput, disabled: bool) { n.spec.disabled = disabled }
+pub fn NumberInput.change(mut n: NumberInput, change: ui.FieldChange) {
+    if !n.spec.disabled { let _ = n.field.apply_change(change) }
+}
+pub fn NumberInput.set_draft(mut n: NumberInput, text: str) {
+    if !n.spec.disabled { n.field.set(text) }
+}
+
+/// Switching separators preserves the exact draft, including incomplete text.
+/// Reject an existing foreign separator instead of silently changing its meaning.
+pub fn NumberInput.decimal_comma(mut n: NumberInput, comma: bool) -> bool {
+    if n.spec.disabled || n.spec.comma == comma || n.draft() is .Invalid { return false }
+    let next = ""
+    for i in 0..n.field.value.len {
+        let c = n.field.value.byte(i)
+        if c == 44u8 || c == 46u8 { next.push(if comma { "," } else { "." }) }
+        else { next.push(n.field.value[i..i+1]) }
+    }
+    n.spec.comma = comma
+    n.field.set(next)
+    true
+}
+
+pub fn NumberInput.action(mut n: NumberInput, action: NumberAction) -> bool {
+    if n.spec.disabled { return false }
+    if action is .Cancel { n.field.set(n.spec.format(n.committed)); return true }
+    let .Valid(value) = n.draft() else { return false }
+    if action is .Increase {
+        if value >= n.spec.maximum { return false }
+        value = std.num.min<i64>(value+n.spec.step,n.spec.maximum)
+    } else if action is .Decrease {
+        if value <= n.spec.minimum { return false }
+        value = std.num.max<i64>(value-n.spec.step,n.spec.minimum)
+    }
+    n.committed = value
+    n.field.set(n.spec.format(value))
+    true
+}
+
+/// Route unmodified keys on the focused editor before ordinary field routing.
+pub fn NumberInput.key(n: NumberInput, input: ui.Input) -> Option<NumberAction> {
+    if n.spec.disabled || n.field.marked_line.len > 0 { return .None }
+    let .Key { key,mods } = input else { return .None }
+    if mods.ctrl || mods.cmd || mods.opt || mods.shift { return .None }
+    match key {
+        .Up => .Some(.Increase)
+        .Down => .Some(.Decrease)
+        .Enter => .Some(.Commit)
+        .Escape => .Some(.Cancel)
+        _ => .None
+    }
+}
+
+pub const MARK_NUMBER: u8 = 239u8
+
+/// Private Linux hint. Each word carries 24 biased amount bits. The top
+/// bytes carry precision, invalid state, separator and the two step bytes.
+@inline
+pub fn NumberInput.render<Msg>(n: NumberInput, mut v: ui.View<Msg>, key: str, label: str,
+    p: Palette, send: |move ui.FieldChange| -> Msg, move less: Msg, move more: Msg,
+    decrease: str = "Decrease", increase: str = "Increase") {
+    let s = n.spec
+    let row = v.open_row(key,ui.Box { gap: p.metrics().stack,align: .Center })
+    defer v.end(move row)
+    let draft = n.draft()
+    let invalid = !(draft is .Valid(_))
+    let enabled = !s.disabled && !invalid
+    let ticks = if draft is .Valid(value) { value } else { n.committed }
+    let spec = InputSpec { disabled: s.disabled,invalid }
+    input_leaf(mut v,"input",label,n.field,spec,p,{ move change => send(move change) })
+    let flags = s.places.to_u32() | (if invalid { 8u32 } else { 0u32 }) | (if s.comma { 16u32 } else { 0u32 })
+    let step = s.step.to_u64().to_u32()
+    let node = v.node_count().to_u32()-1u32
+    ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+        node,extra: MARK_NUMBER,flags: 0u8,value_at: 0u32,value_len: 0u32,
+        aux0: (ticks+8000000).to_u64().to_u32() | (flags << 24u32),
+        aux1: (s.minimum+8000000).to_u64().to_u32() | ((step & 255u32) << 24u32),
+        aux2: (s.maximum+8000000).to_u64().to_u32() | ((step >> 8u32) << 24u32)
+    })
+    let down = Button { disabled: !enabled || ticks <= s.minimum }
+    let up = Button { disabled: !enabled || ticks >= s.maximum }
+    down.icon(mut v,"less",decrease,"−",p,move less)
+    up.icon(mut v,"more",increase,"+",p,move more)
+}

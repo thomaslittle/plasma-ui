@@ -1,6 +1,9 @@
 //! Segmented option group from plasma/controls.blood.
 use super::{Plasma, tokens::*};
-use gpui::{App, Div, FocusHandle, FontWeight, Window, base::Button, div, prelude::*, px, rgb};
+use gpui::{
+    App, Div, FocusHandle, FontWeight, Orientation, Role, Window, base::Button, div, prelude::*,
+    px, rgb,
+};
 use std::rc::Rc;
 
 fn wrap(index: usize, count: usize, forward: bool) -> Option<usize> {
@@ -40,6 +43,39 @@ fn tab_endpoints_and_direction() {
     assert_eq!(strip_target(0, 1, false, true, "end"), None);
     assert_eq!(strip_target(0, 3, false, false, "end"), None);
 }
+/// Automatic horizontal activation matches Blood. Manual activation moves
+/// focus alone until the GPUI button receives Space, Enter or a click.
+#[derive(Clone, Copy, Default)]
+pub struct TabOptions {
+    pub vertical: bool,
+    pub manual: bool,
+    pub rtl: bool,
+}
+
+impl TabOptions {
+    fn destination(self, i: usize, count: usize, key: &str) -> Option<usize> {
+        let key = match (self.vertical, key) {
+            (true, "up") => "left",
+            (true, "down") => "right",
+            (true, "left" | "right") => return None,
+            _ => key,
+        };
+        strip_target(i, count, self.rtl && !self.vertical, true, key)
+    }
+}
+#[test]
+fn vertical_arrows_ignore_reading_direction() {
+    let opts = TabOptions {
+        vertical: true,
+        rtl: true,
+        manual: true,
+    };
+    assert_eq!(opts.destination(0, 3, "up"), Some(2));
+    assert_eq!(opts.destination(2, 3, "down"), Some(0));
+    assert_eq!(opts.destination(1, 3, "left"), None);
+    assert_eq!(opts.destination(0, 3, "end"), Some(2));
+}
+
 impl Plasma {
     /// Keep one handle per option on the host. Focus the picked handle
     /// when committing a change, as in Blood's segment_id callback.
@@ -51,7 +87,7 @@ impl Plasma {
         rtl: bool,
         pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
     ) -> Div {
-        self.strip(id, labels, selected, rtl, false, pick)
+        self.strip(id, labels, selected, rtl, None, pick)
     }
     /// Controlled page tabs on the caller's background. Pass an out-of-range
     /// index for no selection. The caller commits selection and moves focus.
@@ -63,7 +99,40 @@ impl Plasma {
         rtl: bool,
         pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
     ) -> Div {
-        self.strip(id, labels, selected, rtl, true, pick)
+        self.tab_list(
+            id,
+            labels,
+            selected,
+            TabOptions {
+                rtl,
+                ..Default::default()
+            },
+            pick,
+        )
+    }
+    pub fn tab_list(
+        self,
+        id: &'static str,
+        labels: &[(&str, &FocusHandle)],
+        selected: usize,
+        opts: TabOptions,
+        pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
+    ) -> Div {
+        self.strip(id, labels, selected, opts.rtl, Some(opts), pick)
+    }
+    pub fn tab_panel(
+        self,
+        id: &'static str,
+        label: impl Into<gpui::SharedString>,
+        content: impl IntoElement,
+    ) -> Div {
+        div().child(
+            div()
+                .id(id)
+                .role(Role::TabPanel)
+                .aria_label(label)
+                .child(content),
+        )
     }
     fn strip(
         self,
@@ -71,22 +140,34 @@ impl Plasma {
         labels: &[(&str, &FocusHandle)],
         selected: usize,
         rtl: bool,
-        tabs: bool,
+        options: Option<TabOptions>,
         pick: impl Fn(&usize, &mut Window, &mut App) + 'static,
     ) -> Div {
         if labels.is_empty() {
             return div();
         }
+        let tabs = options.is_some();
+        let opts = options.unwrap_or_default();
+        let handles = opts
+            .manual
+            .then(|| Rc::new(labels.iter().map(|(_, h)| (*h).clone()).collect::<Vec<_>>()));
         let p = self.palette();
         let m = self.metrics();
         let stroke = Interaction::default().stroke;
+        // Blood includes the transparent stroke in the tab inset.
+        let pad = if tabs {
+            (m.action_pad - stroke).max(0.)
+        } else {
+            m.action_pad
+        };
         let count = labels.len();
         let pick = Rc::new(pick);
 
         let mut rail = div()
             .flex()
             .flex_row()
-            .when(rtl, |rail| rail.flex_row_reverse())
+            .when(rtl && !opts.vertical, |rail| rail.flex_row_reverse())
+            .when(opts.vertical, |rail| rail.flex_col())
             .items_center()
             .flex_none()
             .gap(px(self.space.seam))
@@ -102,20 +183,31 @@ impl Plasma {
             let ink = if active { p.text } else { p.muted };
             let handler = pick.clone();
             let arrow = pick.clone();
+            let focus = handles.clone();
             let option = Button::new((id, i))
                 .track_focus(handle)
+                .when(tabs, |b| {
+                    b.role(Role::Tab)
+                        .tab_stop(active || (selected >= count && i == 0))
+                })
                 .on_key_down(move |event, window, cx| {
                     if event.keystroke.modifiers.modified() || window.default_prevented() {
                         return;
                     }
-                    let Some(target) =
-                        strip_target(i, count, rtl, tabs, event.keystroke.key.as_str())
-                    else {
+                    let Some(target) = (if tabs {
+                        opts.destination(i, count, event.keystroke.key.as_str())
+                    } else {
+                        key_target(i, count, rtl, event.keystroke.key.as_str())
+                    }) else {
                         return;
                     };
                     window.prevent_default();
                     cx.stop_propagation();
-                    arrow(&target, window, cx);
+                    if let Some(focus) = &focus {
+                        focus[target].focus(window, cx);
+                    } else {
+                        arrow(&target, window, cx);
+                    }
                 })
                 .accessibility_label(label.to_owned())
                 .aria_selected(active)
@@ -126,7 +218,7 @@ impl Plasma {
                 .rounded(px(self.corners.control))
                 .h(px(m.control))
                 .min_w(px(MIN_TARGET))
-                .px(px(m.action_pad))
+                .px(px(pad))
                 .bg(if tabs {
                     gpui::transparent_black()
                 } else {
@@ -158,8 +250,8 @@ impl Plasma {
                     div()
                         .absolute()
                         .bottom_0()
-                        .left(px(m.action_pad))
-                        .right(px(m.action_pad))
+                        .left(px(pad))
+                        .right(px(pad))
                         .h(px(2.))
                         .rounded(px(self.corners.mark))
                         .bg(rgb(p.accent)),
@@ -167,7 +259,19 @@ impl Plasma {
             });
             rail = rail.child(option);
         }
-        rail
+        if tabs {
+            div().child(
+                rail.id(id)
+                    .role(Role::TabList)
+                    .aria_orientation(if opts.vertical {
+                        Orientation::Vertical
+                    } else {
+                        Orientation::Horizontal
+                    }),
+            )
+        } else {
+            rail
+        }
     }
 }
 

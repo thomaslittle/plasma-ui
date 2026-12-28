@@ -397,6 +397,67 @@ elif sys.argv[1:2] == ["--popup-speech"]:
 elif sys.argv[1:2] == ["--stack-speech"]:
     import stack
     stack.speech(sys.modules[__name__])
+elif sys.argv[1:2] and sys.argv[1] in ("--number-dark", "--number-light", "--number-contrast", "--number-speech"):
+    import number
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    number.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--inputs-dark", "--inputs-light", "--inputs-contrast", "--inputs-speech"):
+    import inputs
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    inputs.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--loading-dark", "--loading-light", "--loading-contrast", "--loading-speech"):
+    import loading
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    loading.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] and sys.argv[1] in ("--content-dark", "--content-light", "--content-contrast", "--content-speech"):
+    import content
+    mode = sys.argv[1].split("-")[-1]
+    if mode != "speech":
+        counts = struct.Struct("=7Q")
+    content.verify(sys.modules[__name__], mode)
+elif sys.argv[1:2] in (["--labels"], ["--labels-speech"]):
+    import labels
+    if sys.argv[1] == "--labels":
+        counts = struct.Struct("=7Q")
+    labels.verify(sys.modules[__name__], sys.argv[1] == "--labels-speech")
+elif sys.argv[1:2] in (["--media"], ["--media-speech"]):
+    import media
+    if sys.argv[1] == "--media":
+        counts = struct.Struct("=7Q")
+    media.verify(sys.modules[__name__], sys.argv[1] == "--media-speech")
+elif sys.argv[1:2] in (["--choices"], ["--choices-speech"]):
+    import choices
+    if sys.argv[1] == "--choices":
+        counts = struct.Struct("=7Q")
+    choices.verify(sys.modules[__name__], sys.argv[1] == "--choices-speech")
+elif sys.argv[1:2] in (["--actions"], ["--actions-speech"]):
+    import actions
+    if sys.argv[1] == "--actions":
+        counts = struct.Struct("=7Q")
+    actions.verify(sys.modules[__name__], sys.argv[1] == "--actions-speech")
+elif sys.argv[1:2] in (["--toasts"], ["--toasts-speech"]):
+    import toasts
+    if sys.argv[1] == "--toasts":
+        counts = struct.Struct("=7Q")
+    toasts.verify(sys.modules[__name__], sys.argv[1] == "--toasts-speech")
+elif sys.argv[1:2] in (["--surfaces"], ["--surfaces-speech"]):
+    import surfaces
+    if sys.argv[1] == "--surfaces":
+        counts = struct.Struct("=7Q")
+    surfaces.verify(sys.modules[__name__], sys.argv[1] == "--surfaces-speech")
+elif sys.argv[1:2] == ["--slider-cost"]:
+    import slider
+    counts = struct.Struct("=7Q")
+    slider.cost(sys.modules[__name__], *sys.argv[2:])
+elif sys.argv[1:2] == ["--slider-speech"]:
+    import slider
+    slider.verify(sys.modules[__name__])
 elif sys.argv[1:2] == ["--toggle-speech"]:
     import toggle
     toggle.verify(sys.modules[__name__], *sys.argv[2:])

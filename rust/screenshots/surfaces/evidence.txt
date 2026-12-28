@@ -1,0 +1,12 @@
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 115 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Ran 7 tests in 3.408s
+OK
+tooltip-dark surface Tooltip 12 idle redraws in 1s 0
+hover-dark surface Hover Card 23 idle redraws in 1s 0
+sheet-dark surface Sheet 64 idle redraws in 1s 0
+drawer-dark surface Drawer 38 idle redraws in 1s 0
+Eight dark and light gallery pages passed
+Compact contrast focus, dismissal, reopening and drawer drag passed
+Preview delay, Escape, keyboard focus, crossing, themes and manual tab activation passed

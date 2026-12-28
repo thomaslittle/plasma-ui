@@ -1,0 +1,112 @@
+[
+  {
+    "role": "TextRun",
+    "value": "description"
+  },
+  {
+    "role": "TextInput",
+    "on_action": [
+      "Focus",
+      "SetValue"
+    ],
+    "label": "Filter components",
+    "value": "description",
+    "placeholder": "Filter components"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Description List"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Dark",
+    "toggled": "True"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Light",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Contrast",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Compact",
+    "toggled": "False"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Next device"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Full width"
+  },
+  {
+    "role": "Term",
+    "label": "Device"
+  },
+  {
+    "role": "Definition",
+    "label": "Desk microphone"
+  },
+  {
+    "role": "Term",
+    "label": "Connection"
+  },
+  {
+    "role": "Definition",
+    "label": "USB"
+  },
+  {
+    "role": "Term",
+    "label": "Format"
+  },
+  {
+    "role": "Definition",
+    "label": "Mono \u00b7 48 kHz"
+  },
+  {
+    "role": "DescriptionList",
+    "label": "Input device"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Copy code"
+  }
+]

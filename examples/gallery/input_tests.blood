@@ -1,0 +1,123 @@
+namespace gallery.tests
+
+// Blood's debug speak() replaces every non-ASCII byte with a question mark.
+// Check the UTF-8 text exported to readers without passing it through speak().
+priv fn editor_bytes<Msg>(w: ui.Scene<Msg>, id: ui.Id, text: str) -> bool {
+    let .Some(node) = w.a11y.node(id) else { return false }
+    if !(node.role is .TextField) || node.value_len.to_u64() != text.len { return false }
+    let bytes = w.a11y.curr.name_bytes()
+    for i in 0..text.len {
+        if bytes[node.value_at.to_u64()+i] != text.byte(i) { return false }
+    }
+    true
+}
+
+priv enum InputTestMsg { Edit(ui.FieldChange), Clear, Unexpected }
+
+priv struct InputFixture {
+    editor: ui.TextField = ui.TextField {}
+    locked: ui.TextField = ui.TextField { value: "Fixed", read_only: true }
+    blocked: ui.TextField = ui.TextField { value: "Offline" }
+    compact: bool = false
+    unexpected: u64 = 0
+    cleared: bool = false
+}
+
+priv fn input_test_root() -> ui.Id { ui.key("inputs").child("search") }
+
+priv fn draw_inputs(s: InputFixture, mut v: ui.View<InputTestMsg>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    v.col("inputs",ui.Box { gap: 4.0 }) { mut v =>
+        plasma.input_with_clear(mut v,"search","Search",s.editor,plasma.InputSpec {},p,
+            { move change => .Edit(move change) },"Clear search",.Clear)
+        plasma.input(mut v,"blocked","Status",s.blocked,
+            plasma.InputSpec { disabled: true, size: .Small, width: .Fixed(160.0) },p,
+            { move _change => .Unexpected })
+        plasma.input(mut v,"locked","Code",s.locked,
+            plasma.InputSpec { invalid: true, size: .Large },p,{ move _change => .Unexpected })
+    }
+}
+
+priv fn input_test_update(mut s: InputFixture, move msg: InputTestMsg, move cmds: ui.Cmds<InputTestMsg>) -> ui.Cmds<InputTestMsg> {
+    match move msg {
+        .Edit(change) => { let _ = s.editor.apply_change(change) }
+        .Clear => {
+            let spec = plasma.InputSpec {}
+            s.cleared = spec.clear(mut s.editor,mut cmds,input_test_root())
+        }
+        .Unexpected => s.unexpected += 1
+    }
+    move cmds
+}
+
+test "controlled input edits UTF-8 at the caret and keyboard clear restores editor focus" {
+    let s = InputFixture {}
+    let w = ui.Scene.new<InputTestMsg>(320.0,180.0)
+    let sh = ui.FakeShell {}
+    let id = plasma.input_editor_id(input_test_root())
+    let clear = plasma.input_clear_id(input_test_root())
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+    assert w.rect_of(clear) is .None
+    w.input_with(mut s,.Key { key: .Tab },draw_inputs,input_test_update)
+    assert w.focused() == id
+    w.input_with(mut s,.Commit { text: "é\nB" },draw_inputs,input_test_update)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+    assert s.editor.value == "é B" && editor_bytes(w,id,"é B")
+    assert w.a11y.speak(clear) == "Clear search, button"
+    w.input_with(mut s,.Key { key: .Left },draw_inputs,input_test_update)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+    // Blood keeps a movement-only caret on the scene until the next edit.
+    assert w.eph.caret is .Some(c) && c.field == id && c.at == 3
+    w.input_with(mut s,.Key { key: .Backspace },draw_inputs,input_test_update)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+    assert s.editor.value == "éB" && w.focused() == id
+    w.input_with(mut s,.Key { key: .Tab },draw_inputs,input_test_update)
+    assert w.focused() == clear
+    w.input_with(mut s,.Key { key: .Enter },draw_inputs,input_test_update)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+    assert s.cleared && s.editor.value == "" && w.focused() == id
+    assert w.rect_of(clear) is .None && s.unexpected == 0
+    let undo = ui.FieldChange { operation: .Undo, selection: s.editor.selection }
+    assert s.editor.apply_change(undo) is .Changed && s.editor.value == "éB"
+}
+
+test "input keeps direct IDs and size contracts, skips disabled and preserves read-only focus" {
+    let blocked = ui.key("inputs").child("blocked")
+    let locked = ui.key("inputs").child("locked")
+    let editor = plasma.input_editor_id(input_test_root())
+    for compact in [false,true] {
+        let s = InputFixture { compact }
+        let w = ui.Scene.new<InputTestMsg>(320.0,180.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inputs)
+        let h = if compact { 24.0f32 } else { 28.0f32 }
+        let small = w.rect_of(blocked) ?? ui.Rect.zero()
+        assert small.h == plasma.MIN_TARGET && small.w == 160.0
+        assert (w.rect_of(editor) ?? ui.Rect.zero()).h == h
+        assert (w.rect_of(locked) ?? ui.Rect.zero()).h == h+8.0
+        let .Some(ix) = w.slab.v.decl.find(locked) else { assert false; return }
+        let p = plasma.Palette {}
+        assert w.slab.v.decl.style_of(ix.to_u64()).border == .Some(plasma.ink(p.error))
+        let .Some(off) = w.a11y.node(blocked) else { assert false; return }
+        let .Some(ro) = w.a11y.node(locked) else { assert false; return }
+        assert (off.flags & ui.DISABLED) != 0 && w.control(blocked) is .None
+        assert (ro.flags & ui.READ_ONLY) != 0 && (ro.flags & ui.DISABLED) == 0
+        let x = small.x+8.0
+        let y = small.y+8.0
+        w.input_with(mut s,.Down { x,y },draw_inputs,input_test_update)
+        w.input_with(mut s,.Up { x,y },draw_inputs,input_test_update)
+        w.input_with(mut s,.Commit { text: "ignored" },draw_inputs,input_test_update)
+        assert w.focused() != blocked && s.unexpected == 0
+        w.input_with(mut s,.Focus(editor),draw_inputs,input_test_update)
+        w.input_with(mut s,.Key { key: .Tab },draw_inputs,input_test_update)
+        assert w.focused() == locked
+        w.input_with(mut s,.Commit { text: "ignored" },draw_inputs,input_test_update)
+        w.input_with(mut s,.Key { key: .Backspace },draw_inputs,input_test_update)
+        assert s.unexpected == 0 && s.locked.value == "Fixed"
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },draw_inputs,input_test_update)
+        assert w.focused() == editor
+        let disabled = plasma.InputSpec { disabled: true }
+        let normal = plasma.InputSpec {}
+        assert !disabled.can_clear(s.blocked) && !normal.can_clear(s.locked)
+    }
+}

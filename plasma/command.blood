@@ -1,0 +1,382 @@
+namespace plasma
+
+priv const NO_ROW: u64 = 0xffffffffffffffff
+priv const PAGE: u64 = 8
+
+/// The hint is the shortcut to show, not a binding. Extra words are searched
+/// but never shown. Keep the commands of one group together.
+pub struct Command {
+    label: str
+    group: str = ""
+    hint: str = ""
+    words: str = ""
+    disabled: bool = false
+}
+
+/// `limit` caps the rows drawn at once. The count still covers every match.
+pub struct CommandSpec {
+    title: str = "Commands"
+    filter: str = "Search commands"
+    width: f32 = 480.0
+    max_height: f32 = 380.0
+    limit: u64 = 100
+}
+
+priv enum CommandAct {
+    Query(str), Type(str), Step(ui.KeyIn), Point(u64), Run(u64), Enter, Field, Dismiss(DismissRequest)
+}
+
+/// Carries the lifetime it was drawn in. A late event cannot run a command
+/// in a palette that has closed or opened again.
+pub struct CommandEvent {
+    priv owner: FocusScope
+    priv act: CommandAct
+}
+
+/// Keep one in application state. The label, group and words are normalized
+/// once on opening, so typing only scans them.
+pub struct CommandPalette {
+    priv host: ui.Id
+    priv key: str
+    priv scope: Option<FocusScope> = .None
+    priv opener: ui.Id = ui.Id.none()
+    priv query: str = ""
+    priv labels: Vec<str> = []
+    priv extras: Vec<str> = []
+    priv open_to: Vec<bool> = []
+    priv rows: Vec<u64> = []
+    priv cursor: u64 = NO_ROW
+    priv due: bool = false
+    priv gesture: DismissGesture = DismissGesture.new()
+}
+
+/// The host is the ID of the window's root stack.
+pub fn CommandPalette.new(host: ui.Id, move key: str) -> CommandPalette {
+    CommandPalette { host,key: move key }
+}
+
+pub fn CommandPalette.id(c: CommandPalette) -> ui.Id { c.host.child(c.key) }
+pub fn CommandPalette.filter_id(c: CommandPalette) -> ui.Id { c.id().child("panel").child("search").child("filter") }
+pub fn CommandPalette.list_id(c: CommandPalette) -> ui.Id { c.id().child("panel").child("list") }
+pub fn CommandPalette.command_id(c: CommandPalette, index: u64) -> ui.Id {
+    c.list_id().child("command").index(index).child("target")
+}
+
+pub fn CommandPalette.is_open(c: CommandPalette, root: RootView) -> bool {
+    c.scope is .Some(scope) && root.depth() != 0 && root.owns(scope)
+}
+
+pub fn CommandPalette.query(c: CommandPalette) -> str { c.query.clone() }
+
+/// How many commands match the current query.
+pub fn CommandPalette.count(c: CommandPalette) -> u64 { c.rows.len() }
+
+/// The highlighted command. Enter runs this one.
+pub fn CommandPalette.current(c: CommandPalette) -> Option<u64> {
+    if c.scope is .Some(_) && c.cursor < c.rows.len() { .Some(c.rows[c.cursor]) } else { .None }
+}
+
+priv fn CommandPalette.forget(mut c: CommandPalette) {
+    c.scope = .None
+    c.opener = ui.Id.none()
+    c.query = ""
+    c.labels.clear()
+    c.extras.clear()
+    c.open_to.clear()
+    c.rows.clear()
+    c.cursor = NO_ROW
+    c.due = false
+    c.gesture.cancel()
+}
+
+priv fn starts_word(text: str, word: str) -> bool {
+    if std.text.starts_with(text,word) { return true }
+    std.text.contains(text," ${word}")
+}
+
+// Lower is better. Every word has to appear somewhere, in any order.
+priv fn rank(label: str, extra: str, query: str) -> u64 {
+    if std.text.starts_with(label,query) { return 0 }
+    let best = 1u64
+    for word in std.text.split(query," ") {
+        if word.len == 0 || starts_word(label,word) { continue }
+        if std.text.contains(label,word) { best = std.num.max<u64>(best,2) }
+        else if std.text.contains(extra,word) { best = std.num.max<u64>(best,3) }
+        else { return NO_ROW }
+    }
+    best
+}
+
+priv fn CommandPalette.search(mut c: CommandPalette, move query: str) {
+    c.query = move query
+    c.rows.clear()
+    let needle = std.text.lower(c.query.trim())
+    if needle.len == 0 {
+        for i in 0..c.labels.len() { c.rows.push(i) }
+    } else {
+        let ranks: Vec<u64> = []
+        for i in 0..c.labels.len() { ranks.push(rank(c.labels[i],c.extras[i],needle)) }
+        for level in 0..4u64 {
+            for i in 0..ranks.len() { if ranks[i] == level { c.rows.push(i) } }
+        }
+    }
+    c.cursor = NO_ROW
+    c.cursor = c.step(NO_ROW,true,c.rows.len())
+    c.due = true
+}
+
+// A command past the limit is not drawn, so it cannot be highlighted or run.
+priv fn CommandPalette.drawn(c: CommandPalette, limit: u64) -> u64 {
+    if c.cursor < std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,limit)) { c.cursor } else { NO_ROW }
+}
+
+// Walk the drawn rows only. Wrap at both ends and skip disabled commands.
+priv fn CommandPalette.step(c: CommandPalette, from: u64, forward: bool, limit: u64) -> u64 {
+    let n = std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,limit))
+    if n == 0 { return NO_ROW }
+    let at = if from < n { from } else if forward { n-1 } else { 0 }
+    for _step in 0..n {
+        at = if forward { (at+1)%n } else { (at+n-1)%n }
+        if c.open_to[c.rows[at]] { return at }
+    }
+    NO_ROW
+}
+
+// A page stops at the ends. Land on the nearest command that can run.
+priv fn CommandPalette.page(c: CommandPalette, up: bool, limit: u64) -> u64 {
+    let at = c.cursor
+    for _step in 0..PAGE {
+        let to = c.step(at,!up,limit)
+        if to == NO_ROW || (if up { to >= at } else { to <= at }) { break }
+        at = to
+    }
+    at
+}
+
+/// Open from the handler that owns Cmds. The parent slice is the focus order
+/// to return to and has to contain the opener.
+pub fn CommandPalette.open<Msg>(mut c: CommandPalette, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    commands: [Command], opener: ui.Id, parent: [FocusTarget]) -> bool {
+    if c.is_open(root) { return false }
+    let field = c.filter_id()
+    let entry = FocusEntry { key: c.id(),opener,initial: field }
+    if !root.enter(mut cmds,root.current(),entry,parent,[FocusTarget { id: field }]) { return false }
+    c.forget()
+    c.scope = .Some(root.current())
+    c.opener = opener
+    for i in 0..commands.len() {
+        c.labels.push(std.text.lower(commands[i].label))
+        c.extras.push(std.text.lower("${commands[i].group} ${commands[i].words}"))
+        c.open_to.push(!commands[i].disabled)
+    }
+    c.search("")
+    true
+}
+
+/// Returns the command to run. The palette has closed by then, so a command
+/// may move focus or open another surface with the same Cmds.
+pub fn CommandPalette.handle<Msg>(mut c: CommandPalette, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    spec: CommandSpec, move event: CommandEvent, parent: [FocusTarget]) -> Option<u64> {
+    if !c.is_open(root) || !root.owns(event.owner) { return .None }
+    let layer = DismissableLayer.modal(event.owner)
+    let run = NO_ROW
+    c.cursor = c.drawn(spec.limit)
+    match move event.act {
+        .Query(text) => c.search(move text)
+        .Type(text) => { c.search("${c.query}${text}"); cmds.focus(c.filter_id()) }
+        .Field => cmds.focus(c.filter_id())
+        .Step(key) => {
+            c.cursor = match key {
+                .Down | .Tab => c.step(c.cursor,true,spec.limit)
+                .Up => c.step(c.cursor,false,spec.limit)
+                .PageDown => c.page(false,spec.limit)
+                .PageUp => c.page(true,spec.limit)
+                _ => c.cursor
+            }
+            c.due = true
+            cmds.focus(c.filter_id())
+        }
+        .Point(i) => for at in 0..c.rows.len() { if c.rows[at] == i && c.open_to[i] { c.cursor = at } }
+        .Enter => if c.current() is .Some(i) { run = i }
+        .Run(i) => if i < c.open_to.len() && c.open_to[i] { run = i }
+        .Dismiss(request) => if root.dismiss_layer(mut cmds,request,parent) { c.forget() }
+    }
+    c.cursor = c.drawn(spec.limit)
+    if run == NO_ROW || !root.dismiss_layer(mut cmds,layer.request(.Close),parent) { return .None }
+    c.forget()
+    .Some(run)
+}
+
+/// Filter before ordinary dispatch. An outside press closes the palette.
+pub fn CommandPalette.host<Msg>(mut c: CommandPalette, root: RootView, scene: ui.Scene<Msg>,
+    ev: ui.engine.HostEvent, send: |move CommandEvent| -> Msg) -> (bool,Option<Msg>) {
+    let .Some(owner) = c.scope else { return (false,.None) }
+    if !c.is_open(root) { return (false,.None) }
+    match c.gesture.host(DismissableLayer.modal(owner),root,scene,ev,[]) {
+        .Pass => (false,.None)
+        .Consume => (true,.None)
+        .Request(r) => (true,.Some(send(CommandEvent { owner,act: .Dismiss(r) })))
+    }
+}
+
+/// Call after each scene step and send its result back to handle. It scrolls
+/// the highlighted command into view once per move, so a wheel can still
+/// scroll away from it. A press on a heading does not take the keyboard.
+pub fn CommandPalette.settle<Msg>(mut c: CommandPalette, root: RootView, mut scene: ui.Scene<Msg>) -> Option<CommandEvent> {
+    let .Some(owner) = c.scope else { return .None }
+    if !c.is_open(root) || scene.rect_of(c.filter_id()) is .None { return .None }
+    if c.due { c.reveal(mut scene) }
+    if scene.focused().is_none() && scene.pressed().is_none() { .Some(CommandEvent { owner,act: .Field }) } else { .None }
+}
+
+priv fn CommandPalette.reveal<Msg>(mut c: CommandPalette, mut scene: ui.Scene<Msg>) {
+    let list = c.list_id()
+    c.due = false
+    // The first command brings its group heading with it, the last one the
+    // space below it.
+    if c.cursor == NO_ROW || c.cursor == c.step(NO_ROW,true,c.rows.len()) {
+        let _ = scroll_view(mut scene,list,ui.Id.none(),-10000.0)
+    } else if c.cursor+1 == c.rows.len() { let _ = scroll_view(mut scene,list,ui.Id.none(),10000.0) }
+    else { let _ = scroll_view(mut scene,list,c.command_id(c.rows[c.cursor]),0.0) }
+}
+
+priv fn heading_at(c: CommandPalette, commands: [Command], at: u64) -> bool {
+    let i = c.rows[at]
+    commands[i].group.len != 0 && (at == 0 || commands[c.rows[at-1]].group != commands[i].group)
+}
+
+/// Render in the active Layer plane. The caller owns the commands and passes
+/// the same list it opened with.
+pub fn CommandPalette.render<Msg>(c: CommandPalette, mut v: ui.View<Msg>, root: RootView, commands: [Command],
+    spec: CommandSpec, p: Palette, words: Labels, send: |move CommandEvent| -> Msg) -> bool {
+    let .Some(owner) = c.scope else { return false }
+    if commands.len() != c.labels.len() { return false }
+    let portal = Portal { host: c.host,origin: c.opener,owner }
+    if !portal.accepts_panel(v,root,c.key,true) { return false }
+    let m = p.metrics()
+    let grouped = c.query.trim().len == 0
+    let shown = std.num.min<u64>(c.rows.len(),std.num.max<u64>(1,spec.limit))
+    let lines = std.num.max<u64>(1,shown)
+    if grouped { for at in 0..shown { if heading_at(c,commands,at) { lines += 1 } } }
+    // Everything but the list: field, count, two rules and the padding.
+    let line = p.tokens.interaction.stroke
+    let pad = p.tokens.space.related
+    let chrome = 2.0*m.control+4.0*pad+2.0+2.0*line
+    let margin = p.tokens.space.group
+    let top = std.num.max<f32>(margin,std.f32.floor(0.12*v.height()))
+    let room = std.num.min<f32>(std.num.max<f32>(spec.max_height,chrome+m.control),v.height()-top-margin)
+    let list_h = std.num.max<f32>(1.0,std.num.min<f32>(lines.to_f32()*m.control+2.0*pad,room-chrome))
+    let width = std.num.max<f32>(1.0,std.num.min<f32>(std.num.max<f32>(216.0,spec.width),v.width()-2.0*margin))
+    let layer = DismissableLayer.modal(owner)
+    let scrim = v.style(ui.Style { overlay: true,blocks_input: true,bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
+    let face = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,bg: .Some(ink(p.surface)),
+        radius: p.tokens.corners.dialog,border: .Some(ink(p.outline)),border_w: line }))
+    let outer = v.open_col(c.key,ui.Box { style: scrim,h: .Fill,snap: true,align: .Center,
+        pad: ui.Insets { top,left: margin,right: margin } })
+    defer v.end(move outer)
+    let panel = v.open_col("panel",ui.Box { w: .Fixed(width),style: face,pad: ui.Insets.all(line) })
+    defer v.end(move panel)
+    name_focus_panel(mut v,spec.title,send(CommandEvent { owner,act: .Dismiss(layer.request(.Escape)) }))
+    v.row("search",ui.Box { h: .Fixed(m.control+2.0*pad),align: .Center }) { mut v => c.filter(mut v,owner,spec,p,send) }
+    rule(mut v,"line",p)
+    let list = v.open_scroll("list",ui.Box { h: .Fixed(list_h),pad: ui.Insets.all(pad) })
+    let caption = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.muted)
+    for at in 0..shown {
+        if grouped && heading_at(c,commands,at) {
+            v.row_at("group",c.rows[at],ui.Box { h: .Fixed(m.control),align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+                v.text("name",commands[c.rows[at]].group,caption)
+                v.describe_heading()
+            }
+        }
+        c.row(mut v,owner,commands,at,!grouped,p,words,send)
+    }
+    if shown == 0 {
+        let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+        v.row("none",ui.Box { h: .Fixed(m.control),align: .Center,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+            v.text("empty",words.empty,body)
+        }
+    }
+    v.end(move list)
+    if shown != 0 {
+        rule(mut v,"foot-line",p)
+        v.row("foot",ui.Box { h: .Fixed(m.control+pad),align: .Center,pad: ui.Insets.xy(pad+p.tokens.space.inline_gap,0.0) }) { mut v =>
+            v.decorative()
+            if c.cursor < shown { v.text("count","${c.cursor+1} ${words.of} ${c.rows.len()}",caption) }
+        }
+    }
+    // Focus stays in the field, so say what Up and Down reached.
+    c.speak(mut v,commands,c.drawn(spec.limit),words)
+    true
+}
+
+priv fn CommandPalette.speak<Msg>(c: CommandPalette, mut v: ui.View<Msg>, commands: [Command], at: u64, words: Labels) {
+    let hidden = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    let said = if c.rows.len() == 0 { words.empty.clone() } else { "0 ${words.of} ${c.rows.len()}" }
+    if at != NO_ROW {
+        let i = c.rows[at]
+        said = commands[i].label.clone()
+        if commands[i].hint.len != 0 { said.push(", "); said.push(commands[i].hint) }
+        said.push(", ${at+1} ${words.of} ${c.rows.len()}")
+    }
+    v.text_box("said",said,.Fill,.Fixed(1.0),hidden)
+    v.describe_live_polite()
+}
+
+priv fn CommandPalette.filter<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner: FocusScope, spec: CommandSpec,
+    p: Palette, send: |move CommandEvent| -> Msg) {
+    let pad = p.tokens.space.related
+    let style = v.style(ui.Style { font: ui.Font.sized(p.tokens.type_scale.title,ui.FACE_REGULAR),color: .Some(ink(p.text)),
+        bg: .Some(ink(p.surface)),radius: p.tokens.corners.control,pad: ui.Insets.xy(pad+p.tokens.space.inline_gap,0.0) })
+    v.field("filter",spec.filter,c.query,ui.FieldSpec { style,h: .Fixed(p.metrics().control) },
+        { move text => send(CommandEvent { owner,act: .Query(move text) }) })
+    v.on_input(|move e| match e.kind {
+        .Key { key,repeat } => match key {
+            .Down | .Up | .PageDown | .PageUp => if e.mods == (ui.Mods {}) { .Send(send(CommandEvent { owner,act: .Step(key) })) } else { .Pass }
+            // Focus never leaves the field by Tab. It walks the list instead.
+            .Tab => if e.mods == (ui.Mods {}) { .Send(send(CommandEvent { owner,act: .Step(.Down) })) }
+                else if e.mods == (ui.Mods { shift: true }) { .Send(send(CommandEvent { owner,act: .Step(.Up) })) } else { .Pass }
+            // The press that opened the palette must not run its first command.
+            .Enter => if repeat { .Take } else if e.mods == (ui.Mods {}) { .Send(send(CommandEvent { owner,act: .Enter })) } else { .Pass }
+            _ => .Pass
+        }
+        _ => .Pass
+    })
+}
+
+priv fn CommandPalette.row<Msg>(c: CommandPalette, mut v: ui.View<Msg>, owner: FocusScope, commands: [Command], at: u64,
+    show_group: bool, p: Palette, words: Labels, send: |move CommandEvent| -> Msg) {
+    let i = c.rows[at]
+    let off = !c.open_to[i]
+    let active = at == c.cursor
+    let fg = if off { p.disabled_ink() } else { p.text }
+    let clear = ui.Color.clear()
+    let style = v.style(ui.Style { bg: .Some(if active { ink(p.hover) } else { clear }),color: .Some(clear),
+        radius: p.tokens.corners.control,border_w: p.tokens.interaction.stroke,
+        border: .Some(if active { ink(p.outline) } else { clear }),pressed_border: .Some(ink(p.focus)) })
+    let name = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+    let quiet = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,if off { fg } else { p.muted })
+    v.stack_at("command",i,ui.Box { h: .Fixed(p.metrics().control) }) { mut v =>
+        v.button_box("target",commands[i].label,.Fill,.Fill,style,send(CommandEvent { owner,act: .Run(i) }))
+        let place = "${at+1} ${words.of} ${c.rows.len()}"
+        v.describe(if off { ui.DISABLED } else if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE },
+            if commands[i].hint.len != 0 { "${commands[i].hint}, ${place}" } else { place })
+        v.on_input(|move e| match e.kind {
+            .Move => if active || off { .Pass } else { .Send(send(CommandEvent { owner,act: .Point(i) })) }
+            // A pressed row holds focus. Keys and letters go back to the field.
+            .Key { key,repeat } => match key {
+                .Down | .Up | .PageDown | .PageUp => .Send(send(CommandEvent { owner,act: .Step(key) }))
+                .Tab | .Backspace => .Send(send(CommandEvent { owner,act: .Field }))
+                .Enter => if repeat { .Take } else { .Pass }
+                _ => .Pass
+            }
+            .Text { text } => .Send(send(CommandEvent { owner,act: .Type(text.clone()) }))
+            _ => .Pass
+        })
+        v.row("face",ui.Box { h: .Fill,align: .Center,gap: p.metrics().gap,pad: ui.Insets.xy(p.tokens.space.inline_gap,0.0) }) { mut v =>
+            v.decorative()
+            v.text_box("name",commands[i].label,.Fill,.Hug,name)
+            if show_group && commands[i].group.len != 0 { v.text("group",commands[i].group,quiet) }
+            if commands[i].hint.len != 0 { v.text("hint",commands[i].hint,quiet) }
+        }
+    }
+}

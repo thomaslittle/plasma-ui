@@ -133,3 +133,17 @@ test "empty data announces the supplied label without a blank target" {
     assert std.text.contains(w.a11y.speak(ui.key("jobs").child("empty")),"No jobs")
     assert w.rect_of(ui.key("jobs").child("rows")) is .None
 }
+
+priv fn short_table(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    plasma.data_table(mut v,"jobs",[plasma.TableColumn { title: "Job" }],["Only match"],s.palette(),
+        plasma.TableSort { column: 0 },.None,s.cursor,3,plasma.Labels {},{ e => .Table(e) })
+}
+
+test "filtering a scrolled table keeps the remaining rows in view" {
+    // The filter left one row, but the application still holds the old scroll position.
+    let s = gallery.State { cursor: plasma.TableCursor { header: true,at: 0,first: 5 } }
+    let w = ui.Scene.new<gallery.Msg>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},short_table)
+    assert w.rect_of(ui.key("jobs").child("rows").index(0)) is .Some(_)
+}

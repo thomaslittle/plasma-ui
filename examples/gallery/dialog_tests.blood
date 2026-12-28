@@ -22,6 +22,15 @@ test "dialog viewport keeps the header fixed and reaches every action in both di
             let parent = s.root.current()
             let short = w.rect_of(parent.id().child("panel")) ?? ui.Rect.zero()
             assert short.h > 80.0 && short.h < 300.0 && short.w <= 368.0
+            // The optional screen reader bridge finds a custom panel's description by this key.
+            w.input_with(mut s,.Activate { id: plasma.dialog_body(parent.id()).child("navigation") },gallery.draw,gallery.on)
+            dialog_step(mut w,s)
+            let custom = plasma.dialog_body(s.root.current().id())
+            assert std.text.contains(w.a11y.speak(custom.child("dialog-description")),"Move between controls")
+            let done = s.root.current().id().child("panel").child("header").child("close")
+            w.input_with(mut s,.Activate { id: done },gallery.draw,gallery.on)
+            dialog_step(mut w,s)
+            assert s.root.depth() == 1
             let work = plasma.dialog_body(parent.id()).child("workspace")
             w.input_with(mut s,.Activate { id: work },gallery.draw,gallery.on)
             dialog_step(mut w,s)
@@ -157,6 +166,42 @@ test "empty dialog clamps invalid sizes and keeps a localized close without a de
     assert std.text.contains(w.a11y.speak(panel),"Aide")
 }
 
+priv fn close_empty(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
+    if msg is .Trap(event) && event is .Dismiss(request) && request.reason is .Close {
+        let origin = plasma.FocusTarget { id: ui.key("host").child("open") }
+        assert s.root.dismiss_layer(mut cmds,request,[origin])
+    }
+    move cmds
+}
+
+test "dialog close mirrors with the header without changing the accessible target" {
+    for rtl in [false,true] {
+        let s = gallery.State { keys: gallery.KeyboardDemo { rtl } }
+        let host = ui.key("host")
+        let key = host.child("empty")
+        let close = plasma.focus_close_id(key)
+        let origin = plasma.FocusTarget { id: host.child("open") }
+        let cmds = ui.Cmds.new<gallery.Msg>()
+        let base = s.root.current()
+        assert s.root.enter(mut cmds,base,plasma.FocusEntry { key,opener: origin.id },[origin],[plasma.FocusTarget { id: close }])
+        assert cmds.pop() is .Some(.Focus(id)) && id == close
+        let w = ui.Scene.new<gallery.Msg>(320.0,220.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},empty_dialog)
+        let button = w.rect_of(close) ?? ui.Rect.zero()
+        assert button.w > 0.0 && (button.x < 160.0) == rtl
+        assert std.text.contains(w.a11y.speak(close),"Fermer")
+        assert w.a11y.node(origin.id) is .None
+        let x = button.x+button.w*0.5
+        let y = button.y+button.h*0.5
+        w.input_with(mut s,.Down { x,y },empty_dialog,close_empty)
+        w.input_with(mut s,.Up { x,y },empty_dialog,close_empty)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},empty_dialog)
+        assert s.root.depth() == 0 && w.focused() == origin.id
+        assert w.a11y.node(close) is .None && w.a11y.node(origin.id) is .Some(_)
+    }
+}
+
 priv fn footer_demo(s: gallery.State, mut v: ui.View<gallery.Msg>) {
     let host = ui.key("host")
     let shell = v.open_stack("host",ui.Box.fill())
@@ -223,41 +268,5 @@ test "footer actions join the modal order without scrolling back to the top" {
         assert body.h >= 28.0 && body.bottom() <= action.y
         assert action.h > 0.0 && action.bottom() <= panel.bottom() && panel.bottom() <= h
         assert plasma.dialog_page(mut w,s.root,owner,false)
-    }
-}
-
-priv fn close_empty(mut s: gallery.State, move msg: gallery.Msg, move cmds: ui.Cmds<gallery.Msg>) -> ui.Cmds<gallery.Msg> {
-    if msg is .Trap(event) && event is .Dismiss(request) && request.reason is .Close {
-        let origin = plasma.FocusTarget { id: ui.key("host").child("open") }
-        assert s.root.dismiss_layer(mut cmds,request,[origin])
-    }
-    move cmds
-}
-
-test "dialog close mirrors with the header without changing the accessible target" {
-    for rtl in [false,true] {
-        let s = gallery.State { keys: gallery.KeyboardDemo { rtl } }
-        let host = ui.key("host")
-        let key = host.child("empty")
-        let close = plasma.focus_close_id(key)
-        let origin = plasma.FocusTarget { id: host.child("open") }
-        let cmds = ui.Cmds.new<gallery.Msg>()
-        let base = s.root.current()
-        assert s.root.enter(mut cmds,base,plasma.FocusEntry { key,opener: origin.id },[origin],[plasma.FocusTarget { id: close }])
-        assert cmds.pop() is .Some(.Focus(id)) && id == close
-        let w = ui.Scene.new<gallery.Msg>(320.0,220.0)
-        let sh = ui.FakeShell {}
-        let _ = w.step_with(s,mut sh,ui.OutlineText {},empty_dialog)
-        let button = w.rect_of(close) ?? ui.Rect.zero()
-        assert button.w > 0.0 && (button.x < 160.0) == rtl
-        assert std.text.contains(w.a11y.speak(close),"Fermer")
-        assert w.a11y.node(origin.id) is .None
-        let x = button.x+button.w*0.5
-        let y = button.y+button.h*0.5
-        w.input_with(mut s,.Down { x,y },empty_dialog,close_empty)
-        w.input_with(mut s,.Up { x,y },empty_dialog,close_empty)
-        let _ = w.step_with(s,mut sh,ui.OutlineText {},empty_dialog)
-        assert s.root.depth() == 0 && w.focused() == origin.id
-        assert w.a11y.node(close) is .None && w.a11y.node(origin.id) is .Some(_)
     }
 }

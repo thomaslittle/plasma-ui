@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Type-check complete Blood examples against this checkout, without opening windows."""
+import argparse
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = """Package {
+    name: "demo"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "plasma" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}
+"""
+
+
+def examples(path):
+    """Yield the source line and exact contents of each standalone module."""
+    if ROOT not in path.parents:
+        raise ValueError(f"{path}: choose a guide inside {ROOT}")
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    opening = None
+    found = 0
+    component = ROOT / "docs" / "components" in path.parents
+    for n, line in enumerate(lines, 1):
+        if opening is None:
+            if line.strip() == "```blood":
+                opening = n
+            continue
+        if line.strip() != "```":
+            continue
+        code = "".join(lines[opening:n - 1])
+        if component or re.search(r"(?m)^\s*(namespace\s|pub fn main\()", code):
+            if not re.search(r"(?m)^namespace demo\s*$", code):
+                raise ValueError(f"{path}:{opening + 1}: expected namespace demo")
+            found += 1
+            yield opening + 1, code
+        opening = None
+    if opening is not None:
+        raise ValueError(f"{path}:{opening}: unclosed Blood fence")
+    if component and not found:
+        raise ValueError(f"{path}: expected at least one complete Blood example")
+
+
+def check(paths):
+    cases = [(p, n, code) for p in paths for n, code in examples(p)]
+    if not cases:
+        raise ValueError("No complete Blood examples found")
+    with tempfile.TemporaryDirectory(prefix="plasma-guides-") as folder:
+        root = Path(folder)
+        shutil.copytree(ROOT / "plasma", root / "plasma")
+        workspace = (ROOT / "workspace.blood").read_text(encoding="utf-8")
+        version = re.search(r'toolchain:\s*"([^"]+)"', workspace)
+        if not version:
+            raise ValueError("Missing workspace toolchain")
+        (root / "workspace.blood").write_text(
+            'Workspace { toolchain: "' + version[1] + '", members: ["plasma", "demo"] }\n',
+            encoding="utf-8",
+        )
+        demo = root / "demo"
+        demo.mkdir()
+        (demo / "package.blood").write_text(MANIFEST, encoding="utf-8")
+        (demo / "demo.blood").write_text(cases[0][2], encoding="utf-8")
+        subprocess.run(["blood", "pkg", "lock", "--offline"], cwd=root, check=True)
+        for path, line, code in cases:
+            print(f"Checking {path.relative_to(ROOT)}:{line}", flush=True)
+            (demo / "demo.blood").write_text(code, encoding="utf-8")
+            subprocess.run(["blood", "check"], cwd=root, check=True)
+    print(f"Checked {len(cases)} Blood examples")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pages", nargs="*", type=Path, help="Markdown files in this checkout")
+    args = parser.parse_args()
+    paths = [p.resolve() for p in args.pages] or [
+        ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))
+    ]
+    try:
+        check(paths)
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        sys.exit(str(err))

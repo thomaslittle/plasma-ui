@@ -1,4 +1,4 @@
-// Single-window diagnostic, included only in a temporary copy of Blood 0.0.24.
+// Single-window diagnostic, included only in a temporary copy of Blood 0.0.25.
 static WGPUQuerySet queries;
 static WGPUBuffer resolve_buf, read_buf;
 static bool timed_pass;

@@ -1,0 +1,28 @@
+namespace plasma
+
+/// In-flow empty state. A blank action label leaves only the heading and guidance.
+pub struct Empty {
+    title: str
+    guidance: str
+    action: str = ""
+    disabled: bool = false
+}
+
+pub fn empty_action_id(root: ui.Id) -> ui.Id { root.child("action") }
+
+pub fn Empty.render<Msg>(state: Empty, mut v: ui.View<Msg>, key: str, p: Palette, move action: Msg) {
+    if key.len == 0 || std.text.trim_start_view(state.title).len() == 0 { return }
+    let m = p.metrics()
+    let panel = v.style(ui.Style {
+        bg: .Some(ink(p.surface)), radius: p.tokens.corners.panel,
+        border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke
+    })
+    let root = v.open_col(key,ui.Box { style: panel, pad: ui.Insets.all(m.inset), gap: m.gap })
+    defer v.end(move root)
+    typography(mut v,"title",state.title,.Heading,p)
+    typography(mut v,"guidance",state.guidance,.Body,p)
+    if std.text.trim_start_view(state.action).len() > 0 {
+        let spec = ButtonSpec { kind: .Primary, width: .Fill, disabled: state.disabled }
+        button_with(mut v,"action",state.action,spec,p,move action)
+    }
+}

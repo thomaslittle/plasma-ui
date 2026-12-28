@@ -1,0 +1,300 @@
+namespace plasma
+
+/// Logical inline edges mirror under RTL; Top and Bottom stay physical.
+@derive(Copy, Eq)
+pub enum DrawerEdge { Start, End, Top, Bottom }
+
+/// Up to four positive fractions of the viewport's main extent, in (0, 1].
+/// Invalid, duplicate and zero entries are ignored. Valid entries are sorted.
+@derive(Copy)
+pub struct DrawerSpec {
+    edge: DrawerEdge = .Bottom
+    direction: ui.Direction = .LeftToRight
+    snap_points: [f32; 4] = [0.5,1.0,0.0,0.0]
+}
+
+/// Result of an input or an explicit snap change. Snap carries the committed
+/// index. Preview is a transient drag position. Close asks the owner to hide
+/// the drawer; the controller keeps its committed snap for an accepted close.
+@derive(Copy, Eq)
+pub enum DrawerEvent { None, Preview, Snap(u64), Close }
+
+@derive(Copy, Eq)
+priv enum DrawerSide { Left, Right, Top, Bottom }
+
+@derive(Copy)
+priv struct DrawerSnapList {
+    values: [f32; 4]
+    count: u64
+}
+
+@derive(Copy)
+priv struct DrawerDrag {
+    pointer: u64
+    start: f32
+    from: f32
+}
+
+/// Independent drawer state. The application owns visibility, focus, surface
+/// drawing and mapping messages. All geometry is in logical points.
+pub struct Drawer {
+    priv spec: DrawerSpec
+    priv viewport: ui.Rect
+    priv fractions: [f32; 4]
+    priv snaps: [f32; 4]
+    priv count: u64
+    priv index: u64
+    priv preview: f32
+    priv drag: Option<DrawerDrag>
+}
+
+priv fn drawer_valid_position(n: f32) -> bool {
+    std.f32.is_finite(n) && n >= -ui.MAX_LAYOUT_F32 && n <= ui.MAX_LAYOUT_F32
+}
+
+priv fn drawer_valid_box(r: ui.Rect) -> bool {
+    drawer_valid_position(r.x) && drawer_valid_position(r.y) &&
+        drawer_valid_position(r.w) && drawer_valid_position(r.h) &&
+        r.w > 0.0 && r.h > 0.0 && r.right() > r.x && r.bottom() > r.y
+}
+
+priv fn drawer_side(spec: DrawerSpec) -> DrawerSide {
+    match spec.edge {
+        .Start => if spec.direction == .RightToLeft { .Right } else { .Left }
+        .End => if spec.direction == .RightToLeft { .Left } else { .Right }
+        .Top => .Top
+        .Bottom => .Bottom
+    }
+}
+
+priv fn drawer_extent(side: DrawerSide, viewport: ui.Rect) -> f32 {
+    if viewport.w <= 0.0 || viewport.h <= 0.0 { return 0.0 }
+    if side is .Left || side is .Right { viewport.w } else { viewport.h }
+}
+
+priv fn drawer_snap_list(points: [f32; 4]) -> DrawerSnapList {
+    let out = DrawerSnapList { values: [0.0f32; 4],count: 0u64 }
+    for p in points {
+        if std.f32.is_finite(p) && p > 0.0 && p <= 1.0 {
+            let at = out.count
+            while at > 0 && out.values[at-1] > p {
+                out.values[at] = out.values[at-1]
+                at -= 1
+            }
+            out.values[at] = p
+            out.count += 1
+        }
+    }
+    if out.count == 0 {
+        out.values[0] = 1.0
+        out.count = 1
+    }
+    let unique = 0u64
+    for i in 0..out.count {
+        let value = out.values[i]
+        if unique == 0 || out.values[unique-1] != value {
+            out.values[unique] = value
+            unique += 1
+        }
+    }
+    out.count = unique
+    out
+}
+
+priv fn drawer_clamp(size: f32, extent: f32) -> f32 {
+    if extent <= 0.0 || !(size > 0.0) { 0.0 }
+    else if size >= extent { extent }
+    else { size }
+}
+
+priv fn Drawer.resolve(mut d: Drawer) {
+    let extent = drawer_extent(drawer_side(d.spec),d.viewport)
+    for i in 0..4u64 {
+        d.snaps[i] = if i < d.count { d.fractions[i]*extent } else { 0.0 }
+    }
+    d.preview = d.snaps[d.index]
+}
+
+priv fn Drawer.rect_for(d: Drawer, size: f32) -> ui.Rect {
+    let vp = d.viewport
+    if vp.w <= 0.0 || vp.h <= 0.0 { return ui.Rect.zero() }
+    let s = drawer_clamp(size,drawer_extent(drawer_side(d.spec),vp))
+    match drawer_side(d.spec) {
+        .Left => ui.Rect.new(vp.x,vp.y,s,vp.h)
+        .Right => ui.Rect.new(vp.right()-s,vp.y,s,vp.h)
+        .Top => ui.Rect.new(vp.x,vp.y,vp.w,s)
+        .Bottom => ui.Rect.new(vp.x,vp.bottom()-s,vp.w,s)
+    }
+}
+
+priv fn Drawer.abort(mut d: Drawer) -> DrawerEvent {
+    let old = d.preview
+    d.drag = .None
+    d.preview = d.snaps[d.index]
+    if old != d.preview { .Preview } else { .None }
+}
+
+priv fn Drawer.commit(mut d: Drawer, before: f32) -> DrawerEvent {
+    d.drag = .None
+    let smallest = d.snaps[0]
+    if smallest > 0.0 && d.preview < smallest*0.5 {
+        d.preview = d.snaps[d.index]
+        return .Close
+    }
+    let best = 0u64
+    let dist = std.f32.abs(d.preview-d.snaps[0])
+    for i in 1..d.count {
+        let next = std.f32.abs(d.preview-d.snaps[i])
+        if next < dist {
+            dist = next
+            best = i
+        }
+    }
+    let changed = best != d.index
+    d.index = best
+    d.preview = d.snaps[best]
+    if changed { .Snap(best) }
+    else if before != d.preview { .Preview }
+    else { .None }
+}
+
+/// Starts at the largest snap, or at zero geometry when the viewport is invalid.
+pub fn Drawer.new(spec: DrawerSpec, viewport: ui.Rect) -> Drawer {
+    let list = drawer_snap_list(spec.snap_points)
+    let d = Drawer {
+        spec,
+        viewport: if drawer_valid_box(viewport) { viewport } else { ui.Rect.zero() },
+        fractions: list.values,
+        snaps: [0.0f32; 4],
+        count: list.count,
+        index: list.count-1,
+        preview: 0.0f32,
+        drag: .None,
+    }
+    d.resolve()
+    d
+}
+
+pub fn Drawer.snap_count(d: Drawer) -> u64 { d.count }
+pub fn Drawer.snap(d: Drawer) -> u64 { d.index }
+pub fn Drawer.dragging(d: Drawer) -> bool { d.drag is .Some(_) }
+
+pub fn Drawer.pointer(d: Drawer) -> Option<u64> {
+    let .Some(drag) = d.drag else { return .None }
+    .Some(drag.pointer)
+}
+
+/// Real size of the indexed snap in logical points; zero when out of range.
+pub fn Drawer.snap_point(d: Drawer, index: u64) -> f32 {
+    if index < d.count { d.snaps[index] } else { 0.0 }
+}
+
+/// Anchored bounds for one snap, clipped to the current viewport.
+pub fn Drawer.snap_bounds(d: Drawer, index: u64) -> ui.Rect {
+    if index < d.count { d.rect_for(d.snaps[index]) } else { ui.Rect.zero() }
+}
+
+/// Current anchored bounds, including a transient drag preview.
+pub fn Drawer.bounds(d: Drawer) -> ui.Rect { d.rect_for(d.preview) }
+pub fn Drawer.size(d: Drawer) -> f32 { d.preview }
+
+/// Invalid viewports leave the last valid geometry and any active drag alone.
+/// A valid resize keeps the committed snap index and cancels a drag preview.
+pub fn Drawer.resize(mut d: Drawer, viewport: ui.Rect) -> bool {
+    if !drawer_valid_box(viewport) || d.viewport == viewport { return false }
+    d.viewport = viewport
+    d.drag = .None
+    d.resolve()
+    true
+}
+
+/// Change the committed snap and cancel any drag preview.
+pub fn Drawer.snap_to(mut d: Drawer, index: u64) -> DrawerEvent {
+    if index >= d.count { return .None }
+    let before = d.preview
+    let active = d.drag is .Some(_)
+    d.drag = .None
+    if index != d.index {
+        d.index = index
+        d.preview = d.snaps[index]
+        .Snap(index)
+    } else {
+        d.preview = d.snaps[index]
+        if active || before != d.preview { .Preview } else { .None }
+    }
+}
+
+/// Release the pointer and restore the committed snap.
+pub fn Drawer.cancel(mut d: Drawer) -> DrawerEvent {
+    if d.drag is .None { return .None }
+    d.abort()
+}
+
+/// Feed a captured drag. The first pointer owns the session; other pointers
+/// and keyboard input are ignored until End or Cancel. A duplicate Start from
+/// the owner restarts from the current preview. Non-finite motion aborts.
+@budget(max_heap_allocs: 0)
+pub fn Drawer.drag(mut d: Drawer, ev: ui.DragEvent, pointer: u64 = 0u64) -> DrawerEvent {
+    let side = drawer_side(d.spec)
+    let horizontal = side is .Left || side is .Right
+    let valid = std.f32.is_finite(ev.x) && std.f32.is_finite(ev.y)
+    let axis = if horizontal { ev.x } else { ev.y }
+    if ev.kind is .Start {
+        if !valid || drawer_extent(side,d.viewport) <= 0.0 { return .None }
+        if d.drag is .Some(active) && active.pointer != pointer { return .None }
+        d.drag = .Some(DrawerDrag { pointer,start: axis,from: d.preview })
+        return .None
+    }
+    let .Some(active) = d.drag else { return .None }
+    if active.pointer != pointer { return .None }
+    if ev.kind is .Cancel { return d.abort() }
+    if !valid { return d.abort() }
+    if !(ev.kind is .Move || ev.kind is .End) { return .None }
+    let delta = axis-active.start
+    let inward = match side {
+        .Left | .Top => delta
+        .Right | .Bottom => -delta
+    }
+    let next = drawer_clamp(active.from+inward,drawer_extent(side,d.viewport))
+    let before = d.preview
+    d.preview = next
+    if ev.kind is .End { d.commit(before) }
+    else if before != next { .Preview }
+    else { .None }
+}
+
+/// Unmodified Escape emits Close. Axis arrows step one snap toward or away
+/// from the anchored edge; Home and End choose the smallest and largest.
+@budget(max_heap_allocs: 0)
+pub fn Drawer.key(mut d: Drawer, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) -> DrawerEvent {
+    if d.drag is .Some(_) { return .None }
+    if mods.cmd || mods.opt || mods.ctrl || mods.shift { return .None }
+    if key is .Escape { return .Close }
+    let last = d.count-1
+    let target = if key is .Home { 0u64 }
+        else if key is .End { last }
+        else {
+            let side = drawer_side(d.spec)
+            let inc = match key {
+                .Left => side is .Right
+                .Right => side is .Left
+                .Up => side is .Bottom
+                .Down => side is .Top
+                _ => false
+            }
+            let dec = match key {
+                .Left => side is .Left
+                .Right => side is .Right
+                .Up => side is .Top
+                .Down => side is .Bottom
+                _ => false
+            }
+            if inc { if d.index < last { d.index+1 } else { d.index } }
+            else if dec { if d.index > 0 { d.index-1 } else { d.index } }
+            else { return .None }
+        }
+    if target == d.index { return .None }
+    d.index = target
+    d.preview = d.snaps[target]
+    .Snap(target)
+}

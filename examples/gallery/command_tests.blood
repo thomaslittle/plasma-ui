@@ -1,0 +1,314 @@
+namespace gallery.tests
+
+priv const NOTES: u64 = gallery.KEYBOARD
+
+priv fn commands(theme: u64 = 0, compact: bool = true) -> gallery.State {
+    let s = gallery.State { page: NOTES,theme,compact }
+    s.commands.active = true
+    move s
+}
+
+priv fn palette_step(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    let sh = ui.FakeShell {}
+    for _pass in 0..3u64 {
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        gallery.settle_commands(mut s,mut w)
+    }
+}
+
+priv fn palette_input(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, ev: ui.Input) {
+    w.input_with(mut s,ev,gallery.draw,gallery.on)
+    palette_step(mut w,mut s)
+}
+
+priv fn palette_key(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, key: ui.KeyIn, shift: bool = false) {
+    palette_input(mut w,mut s,.Key { key,mods: ui.Mods { shift } })
+}
+
+priv fn open_commands(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State) {
+    palette_step(mut w,mut s)
+    palette_input(mut w,mut s,.Activate { id: gallery.commands_opener() })
+    assert s.commands.palette.is_open(s.root) && w.focused() == s.commands.palette.filter_id()
+}
+
+priv fn at(s: gallery.State) -> str {
+    let .Some(i) = s.commands.palette.current() else { return "" }
+    gallery.command_list(s.commands)[i].label.clone()
+}
+
+priv fn ask(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, text: str) {
+    palette_input(mut w,mut s,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+    palette_input(mut w,mut s,.Commit { text: text.clone() })
+    assert s.commands.palette.query() == text
+}
+
+// Inside the list, so not clipped away above or below it.
+priv fn in_view(w: ui.Scene<gallery.Msg>, s: gallery.State) -> bool {
+    let .Some(i) = s.commands.palette.current() else { return false }
+    let list = w.rect_of(s.commands.palette.list_id()) ?? return false
+    let row = w.rect_of(s.commands.palette.command_id(i)) ?? return false
+    row.y >= list.y-0.5 && row.bottom() <= list.bottom()+0.5
+}
+
+priv fn host_press(mut w: ui.Scene<gallery.Msg>, mut s: gallery.State, kind: u32, x: f32, y: f32) -> bool {
+    let ev = ui.engine.HostEvent { kind,mods: 0,a: (x*16.0).to_i32(),b: (y*16.0).to_i32(),t_ns: 1 }
+    let taken = gallery.filter_layer(mut s,mut w,ev)
+    palette_step(mut w,mut s)
+    taken
+}
+
+test "typing finds commands by any word and lists names that begin with it first" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    assert at(s) == "New note" && s.commands.palette.count() == 15
+    // A name that starts with the query, then a word inside a name, then extra words.
+    ask(mut w,mut s,"f")
+    assert at(s) == "Find in note"
+    ask(mut w,mut s,"NOTE find")
+    assert at(s) == "Find in note" && s.commands.palette.count() == 2
+    ask(mut w,mut s,"  duplicate ")
+    assert at(s) == "Make a copy" && s.commands.palette.count() == 1
+    ask(mut w,mut s,"copy")
+    assert at(s) == "Copy link" && s.commands.palette.count() == 2
+    ask(mut w,mut s,"zzz")
+    assert at(s) == "" && s.commands.palette.count() == 0
+    assert std.text.contains(w.a11y.speak(s.commands.palette.id().child("panel").child("said")),"No matches")
+    palette_key(mut w,mut s,.Enter)
+    assert s.commands.palette.is_open(s.root) && s.commands.note == "Nothing run yet"
+}
+
+test "up and down keep focus in the field, wrap, skip disabled commands and stay in view" {
+    for compact in [false,true] {
+        let s = commands(0,compact)
+        let w = ui.Scene.new<gallery.Msg>(900.0,420.0)
+        open_commands(mut w,mut s)
+        for name in ["Open recent","Rename","Make a copy","Zoom in","Zoom out"] {
+            palette_key(mut w,mut s,.Down)
+            assert at(s) == name && in_view(w,s) && w.focused() == s.commands.palette.filter_id()
+        }
+        for _step in 0..5u64 { palette_key(mut w,mut s,.Up) }
+        assert at(s) == "New note" && w.scroll_of(s.commands.palette.list_id()) == 0.0
+        palette_key(mut w,mut s,.Up)
+        assert at(s) == "Print" && in_view(w,s)
+        palette_key(mut w,mut s,.Down)
+        assert at(s) == "New note" && in_view(w,s)
+        palette_key(mut w,mut s,.PageDown)
+        assert at(s) == "Find in note" && in_view(w,s)
+        palette_key(mut w,mut s,.PageDown)
+        assert at(s) == "Print" && in_view(w,s)
+        palette_key(mut w,mut s,.PageUp)
+        palette_key(mut w,mut s,.PageUp)
+        assert at(s) == "New note"
+        palette_key(mut w,mut s,.Tab)
+        assert at(s) == "Open recent" && w.focused() == s.commands.palette.filter_id()
+        palette_key(mut w,mut s,.Tab,true)
+        assert at(s) == "New note" && w.focused() == s.commands.palette.filter_id()
+    }
+}
+
+test "enter runs the highlighted command once and returns focus to the opener" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    ask(mut w,mut s,"pin")
+    palette_key(mut w,mut s,.Enter)
+    assert s.commands.pinned && s.commands.note == "Pin sidebar"
+    assert !s.commands.palette.is_open(s.root) && s.root.depth() == 0 && w.focused() == gallery.commands_opener()
+    // The next opening starts clean and shows the new name.
+    open_commands(mut w,mut s)
+    assert s.commands.palette.query() == "" && s.commands.palette.count() == 15
+    ask(mut w,mut s,"unpin")
+    palette_key(mut w,mut s,.Enter)
+    assert !s.commands.pinned && s.commands.note == "Unpin sidebar"
+}
+
+test "the shortcut opens the palette, and a held enter does not run its first command" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    palette_step(mut w,mut s)
+    palette_input(mut w,mut s,.Key { key: .Char { ch: 'k' },mods: ui.Mods { cmd: true } })
+    assert s.commands.palette.is_open(s.root)
+    let meta = ui.engine.InputMeta { repeat: true }
+    let (drive,first) = ui.engine.InputDriver.begin_input_with_meta(mut w,.Key { key: .Enter,mods: ui.Mods {} },7,meta)
+    let pump = first
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => { gallery.draw(s,mut w.draft); pump = drive.after_draw(mut w) }
+            .On { msg } => {
+                let sink = ui.dispatch_prepare(mut w)
+                ui.dispatch_commit(mut w,gallery.on(mut s,move msg,move sink))
+                pump = .Draw
+            }
+        }
+    }
+    palette_step(mut w,mut s)
+    assert s.commands.palette.is_open(s.root) && s.commands.note == "Nothing run yet"
+    palette_key(mut w,mut s,.Enter)
+    assert s.commands.note == "New note"
+}
+
+test "the pointer highlights and runs, a disabled command does neither" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    let copy = w.rect_of(s.commands.palette.command_id(3)) ?? ui.Rect.zero()
+    let off = w.rect_of(s.commands.palette.command_id(4)) ?? ui.Rect.zero()
+    palette_input(mut w,mut s,.Move { x: copy.x+20.0,y: copy.y+8.0 })
+    assert at(s) == "Make a copy" && w.focused() == s.commands.palette.filter_id()
+    palette_input(mut w,mut s,.Move { x: off.x+20.0,y: off.y+8.0 })
+    assert at(s) == "Make a copy"
+    w.input_with(mut s,.Down { x: off.x+20.0,y: off.y+8.0 },gallery.draw,gallery.on)
+    palette_input(mut w,mut s,.Up { x: off.x+20.0,y: off.y+8.0 })
+    assert s.commands.palette.is_open(s.root) && s.commands.copies == 0
+    // Letters typed after pressing something that cannot act reach the field.
+    palette_input(mut w,mut s,.Commit { text: "make" })
+    assert s.commands.palette.query() == "make" && w.focused() == s.commands.palette.filter_id()
+    palette_input(mut w,mut s,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+    palette_key(mut w,mut s,.Backspace)
+    assert s.commands.palette.query() == ""
+    let title = w.rect_of(s.commands.palette.list_id().child("group").index(0)) ?? ui.Rect.zero()
+    w.input_with(mut s,.Down { x: title.x+9.0,y: title.y+9.0 },gallery.draw,gallery.on)
+    palette_input(mut w,mut s,.Up { x: title.x+9.0,y: title.y+9.0 })
+    assert w.focused() == s.commands.palette.filter_id()
+    // A press that is let go elsewhere leaves focus on the row, and typing still works.
+    w.input_with(mut s,.Down { x: copy.x+20.0,y: copy.y+8.0 },gallery.draw,gallery.on)
+    palette_input(mut w,mut s,.Up { x: title.x+9.0,y: title.y+9.0 })
+    palette_input(mut w,mut s,.Commit { text: "make" })
+    assert s.commands.copies == 0 && s.commands.palette.query() == "make" && w.focused() == s.commands.palette.filter_id()
+    let row = w.rect_of(s.commands.palette.command_id(3)) ?? ui.Rect.zero()
+    w.input_with(mut s,.Down { x: row.x+20.0,y: row.y+8.0 },gallery.draw,gallery.on)
+    palette_input(mut w,mut s,.Up { x: row.x+20.0,y: row.y+8.0 })
+    assert s.commands.copies == 1 && s.root.depth() == 0 && w.focused() == gallery.commands_opener()
+}
+
+test "escape and an outside press close without running, an inside press does not close" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    palette_key(mut w,mut s,.Down)
+    palette_key(mut w,mut s,.Escape)
+    assert s.root.depth() == 0 && w.focused() == gallery.commands_opener()
+    open_commands(mut w,mut s)
+    let panel = w.rect_of(s.commands.palette.id().child("panel")) ?? ui.Rect.zero()
+    assert !host_press(mut w,mut s,ui.engine.EV_DOWN,panel.x+20.0,panel.bottom()-6.0)
+    assert !host_press(mut w,mut s,ui.engine.EV_UP,panel.x+20.0,panel.bottom()-6.0)
+    assert s.commands.palette.is_open(s.root)
+    assert host_press(mut w,mut s,ui.engine.EV_DOWN,20.0,600.0) && host_press(mut w,mut s,ui.engine.EV_UP,20.0,600.0)
+    assert !s.commands.palette.is_open(s.root) && w.focused() == gallery.commands_opener()
+    assert s.commands.note == "Nothing run yet"
+}
+
+test "commands are spoken with shortcut, position and state, and groups are headings" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    let palette = s.commands.palette.id().child("panel")
+    assert std.text.contains(w.a11y.speak(palette),"Commands") && std.text.contains(w.a11y.speak(palette),"dialog")
+    assert std.text.contains(w.a11y.speak(s.commands.palette.filter_id()),"Search commands")
+    let first = w.a11y.speak(s.commands.palette.command_id(0))
+    assert std.text.contains(first,"New note") && std.text.contains(first,"Ctrl+N, 1 of 15")
+    assert std.text.contains(w.a11y.speak(s.commands.palette.command_id(4)),"dimmed")
+    assert std.text.contains(w.a11y.speak(s.commands.palette.list_id().child("group").index(0).child("name")),"heading")
+    palette_key(mut w,mut s,.Down)
+    assert std.text.contains(w.a11y.speak(palette.child("said")),"Open recent, Ctrl+R, 2 of 15")
+}
+
+test "the panel stays inside small and scaled windows in every theme" {
+    let sizes: Vec<(f32,f32)> = [(480.0,300.0),(320.0,240.0),(900.0,640.0),(1600.0,1000.0)]
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            for size in sizes {
+                let s = commands(theme,compact)
+                let w = ui.Scene.new<gallery.Msg>(size.0,size.1)
+                open_commands(mut w,mut s)
+                let r = w.rect_of(s.commands.palette.id().child("panel")) ?? ui.Rect.zero()
+                assert r.x >= 0.0 && r.y >= 0.0 && r.right() <= size.0+0.5 && r.bottom() <= size.1+0.5 && r.h > 80.0
+                palette_key(mut w,mut s,.Up)
+                assert at(s) == "Print" && in_view(w,s)
+            }
+        }
+    }
+}
+
+test "a late event from a closed palette does nothing" {
+    let s = commands()
+    let w = ui.Scene.new<gallery.Msg>(900.0,640.0)
+    open_commands(mut w,mut s)
+    let owner = s.root.current()
+    let request = plasma.DismissableLayer.modal(owner).request(.Close)
+    palette_key(mut w,mut s,.Escape)
+    open_commands(mut w,mut s)
+    let cmds = ui.Cmds.new<gallery.Msg>()
+    assert !s.root.dismiss_layer(mut cmds,request,[]) && s.commands.palette.is_open(s.root)
+    let list = gallery.command_list(s.commands)
+    // A second opening while open is refused and keeps the query.
+    ask(mut w,mut s,"zoom")
+    assert !s.commands.palette.open(mut s.root,mut cmds,list.view_of(),gallery.commands_opener(),[])
+    assert s.commands.palette.query() == "zoom" && s.commands.palette.count() == 2
+}
+
+priv enum LargeMsg { Open, Act(plasma.CommandEvent) }
+
+priv struct Large {
+    root: plasma.RootView
+    palette: plasma.CommandPalette
+    list: Vec<plasma.Command>
+    ran: u64
+}
+
+priv fn large_draw(s: Large, mut v: ui.View<LargeMsg>) {
+    s.root.render(mut v,"host",plasma.Theme {},plasma.SystemAppearance {}) { mut v,move p,move plane =>
+        if plane is .Content { v.button("open","Open",.Open) }
+        else { let _ = s.palette.render(mut v,s.root,s.list.view_of(),plasma.CommandSpec { limit: 20 },p,plasma.Labels {},{ move ev => .Act(move ev) }) }
+    }
+}
+
+priv fn large_on(mut s: Large, move msg: LargeMsg, move cmds: ui.Cmds<LargeMsg>) -> ui.Cmds<LargeMsg> {
+    let opener = ui.key("host").child("open")
+    let parent = [plasma.FocusTarget { id: opener }]
+    match move msg {
+        .Open => { let _ = s.palette.open(mut s.root,mut cmds,s.list.view_of(),opener,parent) }
+        .Act(ev) => if s.palette.handle(mut s.root,mut cmds,plasma.CommandSpec { limit: 20 },move ev,parent) is .Some(i) { s.ran = i }
+    }
+    move cmds
+}
+
+test "a long list draws only its limit and the rest is reached by typing" {
+    let list: Vec<plasma.Command> = []
+    for i in 0..3000u64 { list.push(plasma.Command { label: "Item ${i}" }) }
+    let s = Large { root: plasma.RootView.new(ui.key("large")),palette: plasma.CommandPalette.new(ui.key("host"),"all"),list: move list,ran: 0 }
+    let w = ui.Scene.new<LargeMsg>(700.0,500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    w.input_with(mut s,.Activate { id: ui.key("host").child("open") },large_draw,large_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    assert s.palette.count() == 3000 && w.rect_of(s.palette.command_id(19)) is .Some(_) && w.rect_of(s.palette.command_id(20)) is .None
+    w.input_with(mut s,.Key { key: .Up,mods: ui.Mods {} },large_draw,large_on)
+    assert s.palette.current() == .Some(19)
+    w.input_with(mut s,.Commit { text: "2750" },large_draw,large_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    assert s.palette.count() == 1 && w.rect_of(s.palette.command_id(2750)) is .Some(_)
+    w.input_with(mut s,.Key { key: .Enter,mods: ui.Mods {} },large_draw,large_on)
+    assert s.ran == 2750 && s.root.depth() == 0
+}
+
+test "enter does not run a command that the limit leaves out" {
+    let list: Vec<plasma.Command> = []
+    for i in 0..30u64 { list.push(plasma.Command { label: "Item ${i}",disabled: i < 20 }) }
+    let s = Large { root: plasma.RootView.new(ui.key("large")),palette: plasma.CommandPalette.new(ui.key("host"),"all"),list: move list,ran: 99 }
+    let w = ui.Scene.new<LargeMsg>(700.0,500.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    w.input_with(mut s,.Activate { id: ui.key("host").child("open") },large_draw,large_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},large_draw)
+    assert w.rect_of(s.palette.command_id(19)) is .Some(_) && w.rect_of(s.palette.command_id(20)) is .None
+    let said = ui.key("host").child("all").child("panel").child("said")
+    assert std.text.contains(w.a11y.speak(said),"0 of 30")
+    for key in [ui.KeyIn.Enter,.Down,.Enter] { w.input_with(mut s,.Key { key,mods: ui.Mods {} },large_draw,large_on) }
+    assert s.ran == 99 && s.root.depth() == 1 && s.palette.current() is .None
+    w.input_with(mut s,.Commit { text: "25" },large_draw,large_on)
+    w.input_with(mut s,.Key { key: .Enter,mods: ui.Mods {} },large_draw,large_on)
+    assert s.ran == 25 && s.root.depth() == 0
+}

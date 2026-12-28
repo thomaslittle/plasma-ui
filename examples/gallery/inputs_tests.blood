@@ -1,0 +1,75 @@
+namespace gallery
+
+test "file settings preserve editor keys and keep adornments out of the input value" {
+    for width in [480.0f32,820.0f32] {
+        for compact in [false,true] {
+            for theme in 0..3u64 {
+                let s = State { page: 5,compact,theme }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: inputs_link() },draw,on)
+                action_step(mut w,s)
+                assert w.focused() == name_id()
+                let root = body_id(5).child("file")
+                let clear = plasma.input_group_action_id(root)
+                let icon = w.rect_of(root.child("icon")) ?? ui.Rect.zero()
+                let prefix = w.rect_of(root.child("prefix")) ?? ui.Rect.zero()
+                let text = w.rect_of(file_id()) ?? ui.Rect.zero()
+                let suffix = w.rect_of(root.child("suffix")) ?? ui.Rect.zero()
+                let target = w.rect_of(clear) ?? ui.Rect.zero()
+                assert icon.w > 0.0 && icon.right() <= prefix.x && prefix.right() <= text.x
+                assert text.w > 50.0 && text.right() <= suffix.x && suffix.right() <= target.x
+                assert target.right() <= width && target.w >= plasma.MIN_TARGET
+                assert w.a11y.node(root.child("icon")) is .None && w.control(root.child("prefix")) is .None
+                assert w.a11y.speak(file_id()) == "File name, text field, session"
+                s.inputs.name.set("")
+                w.invalidate()
+                action_step(mut w,s)
+                assert w.focused() == name_id()
+                let note = body_id(5).child("source").child("field-note")
+                assert w.a11y.speak(note) == "Error: Enter a track name., text"
+                let .Some(node) = w.slab.v.decl.find(name_id()) else { assert false; return }
+                let seen = false
+                for mark in w.slab.v.decl.marks.view_of() {
+                    if mark.node == node && mark.extra == plasma.MARK_FIELD_STATE {
+                        assert mark.aux2 == 3
+                        assert (mark.aux0.to_u64() | (mark.aux1.to_u64() << 32u64)) == note.bits
+                        seen = true
+                    }
+                }
+                assert seen
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == file_id()
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == clear
+                action_key(mut w,mut s,.Enter)
+                assert s.inputs.file.value == "" && w.focused() == file_id() && w.control(clear) is .None
+                ui.dispatch_with(mut w,mut s,.Inputs(.Disable),draw,on)
+                action_step(mut w,s)
+                assert w.control(file_id()) is .None && w.control(name_id()) is .None
+            }
+        }
+    }
+}
+
+test "notes publish committed text and replace a grapheme selection in one event batch" {
+    let s = State { page: 5 }
+    s.inputs.open()
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    action_step(mut w,s)
+    let id = notes_id()
+    w.input_with(mut s,.Focus(id),draw,on)
+    action_step(mut w,s)
+    assert s.inputs.notes[0].input(mut w,id,.Commit { text: "A\nBé" })
+    assert s.inputs.notes[0].input(mut w,id,.Key { key: .Left,mods: ui.Mods { shift: true } })
+    assert s.inputs.notes[0].input(mut w,id,.Commit { text: "界" })
+    assert s.inputs.notes[0].value() == "A\nB界"
+    assert s.inputs.notes[0].input(mut w,id,.Key { key: .Home })
+    assert s.inputs.notes[0].input(mut w,id,.Key { key: .Delete })
+    assert s.inputs.notes[0].value() == "A\n界"
+    assert s.inputs.notes[0].input(mut w,id,.Key { key: .Char { ch: 'a' },mods: ui.Mods { cmd: true } })
+    assert s.inputs.notes[0].input(mut w,id,.Commit { text: "Voice" })
+    assert s.inputs.notes[0].value() == "Voice"
+    action_step(mut w,s)
+    assert w.a11y.speak(id) == "Session notes, text field, Voice"
+}

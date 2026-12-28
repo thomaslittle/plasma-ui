@@ -1,0 +1,121 @@
+namespace gallery.tests
+
+test "toggle changes enforce single selection or preserve independent disabled choices" {
+    let items = [
+        plasma.ToggleItem { key: "a", label: "A", pressed: true },
+        plasma.ToggleItem { key: "b", label: "B", disabled: true, pressed: true },
+        plasma.ToggleItem { key: "c", label: "C" }
+    ]
+    for mode in [plasma.ToggleMode.Required,plasma.ToggleMode.Optional,plasma.ToggleMode.Multiple] {
+        for at in 0..3u64 {
+            assert plasma.toggle_change(mode,items,1,at) == items[at].pressed
+            assert plasma.toggle_change(mode,items,3,at) == items[at].pressed
+            assert plasma.toggle_change(mode,items,2,at) == (at == 2 || mode is .Multiple)
+        }
+        assert !plasma.toggle_change(mode,items,0,3)
+    }
+    assert plasma.toggle_change(.Required,items,0,0)
+    assert !plasma.toggle_change(.Optional,items,0,0)
+    assert !plasma.toggle_change(.Multiple,items,0,0)
+    assert plasma.toggle_change(.Multiple,items,0,1)
+}
+
+@derive(Copy)
+priv struct ToggleGroupFixture {
+    g: plasma.KeyGroup
+    compact: bool
+    focus: plasma.RovingFocus = plasma.RovingFocus {}
+    pressed: [bool;3] = [true,false,false]
+}
+
+priv fn fixture_toggles(s: ToggleGroupFixture) -> [plasma.ToggleItem;3] {
+    [
+        plasma.ToggleItem { key: "bold", label: "Bold", pressed: s.pressed[0] },
+        plasma.ToggleItem { key: "italic", label: "Italic", pressed: s.pressed[1], disabled: true },
+        plasma.ToggleItem { key: "line", label: "Line", pressed: s.pressed[2] }
+    ]
+}
+
+priv fn toggle_nav(event: plasma.NavEvent) -> plasma.NavEvent { event }
+
+priv fn draw_toggle_group(s: ToggleGroupFixture, mut v: ui.View<plasma.NavEvent>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let items = fixture_toggles(s)
+    v.col("form",ui.Box {}) { mut v =>
+        plasma.button(mut v,"before","Before",.Normal,p,.Enter(false))
+        plasma.group_entry(mut v,s.g,toggle_nav)
+        plasma.toggle_group(mut v,"tools",items,s.g,p,toggle_nav)
+        plasma.button(mut v,"after","After",.Normal,p,.Enter(true))
+        plasma.group_entry(mut v,s.g,toggle_nav)
+    }
+}
+
+priv fn on_toggle_group(mut s: ToggleGroupFixture, move msg: plasma.NavEvent,
+    move cmds: ui.Cmds<plasma.NavEvent>) -> ui.Cmds<plasma.NavEvent> {
+    let items = fixture_toggles(s)
+    let group = ui.key("form").child("tools")
+    let order = [plasma.FocusTarget { id: ui.Id.none() };3]
+    for i in 0..3u64 {
+        order[i] = plasma.FocusTarget { id: plasma.toggle_group_id(group,items[i].key), disabled: items[i].disabled }
+    }
+    if s.focus.handle(mut cmds,s.g,order,msg) is .Some(id) {
+        for i in 0..3u64 {
+            if order[i].id != id { continue }
+            for at in 0..3u64 { s.pressed[at] = plasma.toggle_change(.Multiple,items,i,at) }
+        }
+    }
+    move cmds
+}
+
+priv fn toggle_key(mut w: ui.Scene<plasma.NavEvent>, mut s: ToggleGroupFixture, key: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key, mods: ui.Mods { shift } },draw_toggle_group,on_toggle_group)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_toggle_group)
+}
+
+test "toggle group keeps a single Tab stop and skips disabled buttons in logical order" {
+    let form = ui.key("form")
+    let group = form.child("tools")
+    let first = plasma.toggle_group_id(group,"bold")
+    let locked = plasma.toggle_group_id(group,"italic")
+    let last = plasma.toggle_group_id(group,"line")
+    assert first == group.child("bold").child("control")
+    for axis in [plasma.Axis.Horizontal,plasma.Axis.Vertical] {
+        for rtl in [false,true] {
+            let g = plasma.KeyGroup { before: form.child("before"), after: form.child("after"), axis, rtl }
+            let s = ToggleGroupFixture { g, compact: rtl }
+            let w = ui.Scene.new<plasma.NavEvent>(280.0,180.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_toggle_group)
+            let a = w.rect_of(first) ?? ui.Rect.zero()
+            let b = w.rect_of(last) ?? ui.Rect.zero()
+            assert a.w >= 24.0 && b.w >= 24.0 && a.right() <= 280.0 && b.right() <= 280.0
+            if axis is .Vertical { assert a.bottom() <= b.y }
+            else if rtl { assert b.right() <= a.x }
+            else { assert a.right() <= b.x }
+            assert w.control(locked) is .None
+            assert w.a11y.speak(locked) == "Italic, button, unchecked, dimmed"
+            assert w.a11y.speak(first) == "Bold, button, checked"
+            w.input_with(mut s,.Activate { id: locked },draw_toggle_group,on_toggle_group)
+            assert !s.pressed[1] && s.focus.cursor.is_none()
+            w.input_with(mut s,.Focus(g.before),draw_toggle_group,on_toggle_group)
+            toggle_key(mut w,mut s,.Tab)
+            assert w.focused() == first && w.focus_visible()
+            toggle_key(mut w,mut s,if axis is .Vertical { .Down } else if rtl { .Left } else { .Right })
+            assert w.focused() == last && !s.pressed[2]
+            toggle_key(mut w,mut s,.Space)
+            assert w.focused() == last && s.pressed[0] && s.pressed[2]
+            assert w.a11y.speak(last) == "Line, button, checked"
+            toggle_key(mut w,mut s,.Tab)
+            assert w.focused() == g.after
+            toggle_key(mut w,mut s,.Tab,true)
+            assert w.focused() == last
+            toggle_key(mut w,mut s,.Enter)
+            assert w.a11y.speak(last) == "Line, button, unchecked"
+            toggle_key(mut w,mut s,.Home)
+            assert w.focused() == first
+            toggle_key(mut w,mut s,.Tab,true)
+            assert w.focused() == g.before
+        }
+    }
+}

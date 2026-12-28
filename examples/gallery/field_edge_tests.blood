@@ -9,6 +9,25 @@ test "the edge of a field stands out at 3:1 in every built-in theme" {
     }
 }
 
+priv fn edged(s: gallery.State, mut v: ui.View<gallery.Msg>) {
+    let p = s.palette()
+    plasma.input(mut v,"plain","Name",ui.TextField {},plasma.InputSpec {},p,{ move _change => .Unavailable })
+}
+
+test "a text input draws the 3:1 field edge" {
+    for theme in 0..4u64 {
+        let s = gallery.State { theme }
+        let w = ui.Scene.new<gallery.Msg>(320.0,120.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},edged)
+        let found = false
+        for i in 0..w.slab.v.decl.len() {
+            if w.slab.v.decl.style_of(i).border == .Some(plasma.ink(s.palette().field_edge)) { found = true }
+        }
+        assert found
+    }
+}
+
 priv fn edge_names(s: gallery.State, mut v: ui.View<gallery.Msg>) {
     let p = s.palette()
     v.col("edges",ui.Box { gap: 6.0 }) { mut v =>

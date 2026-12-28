@@ -1,4 +1,4 @@
-// Negative test for Blood 0.0.24. Run only under a private dbus-run-session.
+// Negative test for Blood 0.0.25. Run only under a private dbus-run-session.
 #include "ui_linux.h"
 #include <assert.h>
 #include <stdio.h>

@@ -1,0 +1,100 @@
+namespace gallery
+
+@derive(Copy)
+pub enum MediaEvent { Show, Back, Fit, Cycle, Expand, Reverse }
+
+@derive(Copy)
+pub struct MediaDemo {
+    active: bool = false
+    contain: bool = false
+    state: plasma.ImageState = .Ready
+    expanded: bool = false
+    reverse: bool = false
+}
+
+fn media_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("media")
+}
+
+fn MediaDemo.handle(mut d: MediaDemo, event: MediaEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(body_id(9).child("heading").child("fit"))
+        }
+        return
+    }
+    match event {
+        .Show => ()
+        .Back => { d = MediaDemo {}; cmds.focus(media_link()) }
+        .Fit => d.contain = !d.contain
+        .Cycle => d.state = match d.state { .Ready => .Loading, .Loading => .Failed, .Failed => .Ready }
+        .Expand => d.expanded = !d.expanded
+        .Reverse => d.reverse = !d.reverse
+    }
+}
+
+priv fn reverse_button(mut v: ui.View<Msg>, d: MediaDemo, p: plasma.Palette) {
+    let style = v.style(ui.Style { bg: .Some(plasma.ink(p.control)),hover_bg: .Some(plasma.ink(p.hover)),
+        color: .Some(ui.Color.clear()),font: ui.Font.sized(0.0,0u8),pad: ui.Insets.zero(),
+        border: .Some(ui.Color.clear()),pressed_border: .Some(plasma.ink(p.focus)),
+        border_w: p.tokens.interaction.stroke,radius: p.tokens.corners.control })
+    v.stack("direction",ui.Box.fixed(32.0,32.0)) { mut v =>
+        v.button_box("control","Reverse signal",.Fill,.Fill,style,.Media(.Reverse))
+        v.row("face",ui.Box { h: .Fill,align: .Center,justify: .Center }) { mut v =>
+            v.decorative()
+            let arrow = plasma.Icon { glyph: .Arrow,size: 18.0,rtl: d.reverse }
+            arrow.decorative(mut v,"arrow",p)
+        }
+    }
+}
+
+fn media_example(d: MediaDemo, art: Artwork, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let title = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,p.text)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let row = if p.density is .Compact { 40.0f32 } else { 46.0f32 }
+    let h = if inner < 400.0 { 136.0f32 } else { 162.0f32 }
+    v.row("heading",ui.Box { h: .Fixed(row),align: .Center,gap: p.metrics().gap }) { mut v =>
+        v.text("label","COVER ART",label)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"fit",if d.contain { "Cover" } else { "Contain" },.Normal,p,.Media(.Fit))
+        let next = match d.state { .Ready => "Load", .Loading => "Fail", .Failed => "Retry" }
+        plasma.button(mut v,"cycle",next,.Normal,p,.Media(.Cycle))
+    }
+    let frame = v.style(ui.Style { bg: .Some(plasma.ink(p.background)),clip_children: true,radius: p.tokens.corners.panel })
+    v.stack("sleeve",ui.Box { w: .Fixed(inner),h: .Fixed(h),style: frame }) { mut v =>
+        let cover = plasma.Image { source: art.cover,width: inner,height: h,state: d.state,
+            fit: if d.contain { .Contain } else { .Cover } }
+        cover.render(mut v,"art","Sunset over Violet Lake",p)
+        plasma.visually_hidden(mut v,"source","Local artwork. Changes stay in this preview.")
+    }
+    v.row("track",ui.Box { h: .Fixed(row+4.0),align: .Center,gap: p.metrics().gap }) { mut v =>
+        let music = plasma.Icon { glyph: .Music,size: 20.0,color: .Some(p.accent) }
+        music.decorative(mut v,"music",p)
+        v.text("name","Violet Lake",title)
+        v.space()
+        v.text("mode",if d.contain { "Contain" } else { "Cover" },note)
+    }
+    plasma.rule(mut v,"top",p)
+    v.row("credits",ui.Box { h: .Fixed(row),align: .Center }) { mut v =>
+        v.text("label","CONTRIBUTORS",label)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"expand",if d.expanded { "Show fewer" } else { "Show all" },.Quiet,p,.Media(.Expand))
+    }
+    let people = [plasma.Avatar { name: "Nova Studio",initials: "NS",image: art.artist },
+        plasma.Avatar { name: "Eli Park",initials: "EP" },plasma.Avatar { name: "Mira Chen",initials: "MC" },
+        plasma.Avatar { name: "Alex West",initials: "AW" },plasma.Avatar { name: "Sam Lin",initials: "" }]
+    plasma.avatar_group(mut v,"people",people,if d.expanded { 5 } else { 3 },36.0,p)
+    v.row("signal",ui.Box { h: .Fixed(row+16.0),align: .Center,gap: p.metrics().gap }) { mut v =>
+        v.text("label","SIGNAL",label)
+        v.space()
+        let mic = plasma.Icon { glyph: .Mic,size: 22.0,color: .Some(p.accent) }
+        mic.named(mut v,"input","Microphone",p)
+        reverse_button(mut v,d,p)
+        let phones = plasma.Icon { glyph: .Headphones,size: 22.0 }
+        phones.named(mut v,"output","Headphones",p)
+    }
+}

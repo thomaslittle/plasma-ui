@@ -1,0 +1,40 @@
+namespace plasma
+
+@derive(Copy)
+pub struct LinkSpec {
+    visited: bool = false
+    disabled: bool = false
+    width: ui.Sizing = .Hug
+}
+
+pub fn link_id(root: ui.Id) -> ui.Id { root.child("control") }
+
+/// A navigation request, routed only through an application message. The
+/// application chooses the destination and records successful navigation.
+pub fn link<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: LinkSpec, p: Palette, move msg: Msg,
+    visited_text: str = "Visited") {
+    if key.len == 0 || std.text.trim_start_view(label).len() == 0 { return }
+    let m = p.metrics()
+    let fg = if spec.disabled { p.disabled_ink() } else if spec.visited { p.text } else { p.accent }
+    let hit = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()),hover_bg: .Some(if spec.disabled { ui.Color.clear() } else { ink(p.hover) }),
+        font: ui.Font.sized(0.0,0u8),color: .Some(ui.Color.clear()),pad: ui.Insets.zero(),
+        radius: p.tokens.corners.control,border_w: p.tokens.interaction.stroke,
+        border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus))
+    })
+    let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
+    let line = v.style(ui.Style { bg: .Some(ink(fg)) })
+    v.stack(key,ui.Box { w: spec.width,min_w: MIN_TARGET,min_h: m.control }) { mut v =>
+        v.button_box("control",label,.Fill,.Fill,hit,move msg)
+        v.describe(if spec.disabled { ui.DISABLED } else { 0u8 },if !spec.visited { "" } else if visited_text.len > 0 { visited_text } else { "Visited" })
+        // The bridge recognizes these exact siblings, independent of language.
+        let face = if spec.visited { "plasma-visited-link-face" } else { "plasma-link-face" }
+        let width: ui.Sizing = if spec.width is .Hug { .Hug } else { .Fill }
+        v.col(face,ui.Box { w: width,min_h: m.control,justify: .Center,
+            pad: ui.Insets.xy(p.tokens.space.tight,2.0) }) { mut v =>
+            v.decorative()
+            v.text_box("label",label,width,.Hug,text)
+            v.rect("underline",ui.Box { h: .Fixed(1.0),style: line })
+        }
+    }
+}

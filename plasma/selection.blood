@@ -116,7 +116,7 @@ pub fn Search.apply_edit(mut s: Search, mut editor: ui.TextField, change: ui.Fie
     if editor.apply_change(change) is .Changed { s.filter(editor.value.clone()) }
 }
 
-/// Create on first open. Blood 0.0.24 keeps 64 undo entries (ui/field/field.blood).
+/// Create on first open. Blood 0.0.25 keeps 64 undo entries (ui/field/field.blood).
 /// Reserving both sides of its deque here also covers the first history eviction.
 pub fn filter_editor() -> ui.TextField {
     let editor = ui.TextField {}

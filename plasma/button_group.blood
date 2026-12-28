@@ -1,0 +1,56 @@
+namespace plasma
+
+/// A momentary action. Keep the key stable across relabeling and reordering.
+pub struct ButtonItem {
+    key: str
+    label: str
+    disabled: bool = false
+}
+
+pub fn button_group_id(group: ui.Id, key: str) -> ui.Id {
+    if group.is_none() || key.len == 0 { ui.Id.none() } else { group.child(key) }
+}
+
+/// Joined native buttons. Use group_entry on the adjacent leaves and pass
+/// events to RovingFocus.handle in logical item order.
+pub fn button_group<Msg>(mut v: ui.View<Msg>, key: str, items: [ButtonItem], g: KeyGroup,
+    p: Palette, send: |NavEvent| -> Msg) {
+    if key.len == 0 || items.len == 0 { return }
+    // Reject ambiguous strips before emitting any routes. The short slice
+    // doubles as the lookup table so validation needs no scratch storage.
+    for i in 0..items.len {
+        if items[i].key.len == 0 { return }
+        for j in 0..i {
+            if items[i].key == items[j].key { return }
+        }
+    }
+
+    let seam = p.tokens.space.seam
+    let rail = v.style(ui.Style {
+        direction: if g.rtl { .RightToLeft } else { .LeftToRight },
+        bg: .Some(ink(p.outline)), radius: p.tokens.corners.control,
+        pad: ui.Insets.xy(seam,seam)
+    })
+    let box = ui.Box { style: rail, gap: seam }
+    let strip = if g.axis is .Vertical { v.open_col(key,box) } else { v.open_row(key,box) }
+    defer v.end(move strip)
+    let group = v.scope_id()
+    let h = p.metrics().control
+    for item in items {
+        let style = v.style(ui.Style {
+            bg: .Some(ink(p.control)), radius: p.tokens.corners.mark,
+            border: .Some(ink(p.control)), border_w: p.tokens.interaction.stroke,
+            pressed_border: .Some(ink(p.focus)),
+            hover_bg: .Some(ink(if item.disabled { p.control } else { p.hover })),
+            color: .Some(ink(if item.disabled { p.disabled_ink() } else { p.text })),
+            font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+            pad: ui.Insets.xy(p.tokens.space.tight,p.tokens.type_scale.button_inset(h))
+        })
+        let id = button_group_id(group,item.key)
+        v.button_box(item.key,item.label,.Fill,.Fixed(h),style,send(.Activate(id)))
+        // As in target_width, button_box has no Box.min_w parameter.
+        v.decl.min_w[v.decl.len()-1] = MIN_TARGET
+        if item.disabled { v.describe(ui.DISABLED,"") }
+        else { group_keys(mut v,g,send) }
+    }
+}

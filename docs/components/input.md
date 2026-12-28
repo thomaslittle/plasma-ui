@@ -31,7 +31,7 @@ pub fn draw(mut v: ui.View<Msg>, name: str, tried: bool, p: plasma.Palette) {
 
 ## Accessibility
 
-Blood 0.0.24 has no separate described-by slot. Plasma extends the field name with the note where supported by the declaration layout. The visible note remains even if this fails. Check the actual bridge before depending on spoken errors.
+Blood 0.0.25 has no separate described-by slot. Plasma extends the field name with the note where supported by the declaration layout. The visible note remains even if this fails. Check the actual bridge before depending on spoken errors.
 
 **Use** a stable label and a specific correction. **Avoid** putting the error in the editable value.
 

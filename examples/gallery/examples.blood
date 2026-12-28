@@ -111,6 +111,10 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
         }
         if s.motion.active {
             v.text("value",if s.motion.outro { "Outro selected" } else { "Intro selected" },note)
+        } else if s.page == 9 {
+            plasma.button(mut v,"loading","Loading",.Normal,p,.Loading(.Show))
+        } else if s.page == 3 {
+            plasma.button(mut v,"content","Content layout",.Normal,p,.Content(.Show))
         } else if s.page == 5 {
             plasma.toggle(mut v,"type","Typography",plasma.ToggleSpec { pressed: s.typography.open },p,.Typography)
         } else if s.page == 7 {
@@ -193,6 +197,24 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
                 plasma.activity(mut v,"history","Input activity","evt/s",samples,p)
                 plasma.button(mut v,"advance","Next sample",.Normal,p,.Advance)
             }
+        }
+    }
+    if s.page == 1 {
+        plasma.rule(mut v,"surfaces-line",p)
+        v.row("surfaces",ui.Box { h: .Fixed(56.0),align: .Center }) { mut v =>
+            v.text("label",if inner >= 430.0 { "Action groups and floating panels" } else { "More" },note)
+            v.space()
+            plasma.button(mut v,"actions","Actions",.Normal,p,.Actions(.Show))
+            v.spacer("gap",.Fixed(p.metrics().gap),.Fixed(1.0))
+            plasma.button(mut v,"show","Surfaces",.Normal,p,.Surface(.Show))
+        }
+    }
+    if s.page == 6 {
+        plasma.rule(mut v,"notifications-line",p)
+        v.row("more",ui.Box { h: .Fixed(56.0),align: .Center }) { mut v =>
+            v.text("label","Toast queue",note)
+            v.space()
+            plasma.button(mut v,"show","Notifications",.Normal,p,.Notify(.Show))
         }
     }
     if picker && s.choosing { return }

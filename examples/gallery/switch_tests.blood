@@ -1,0 +1,122 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct SwitchFixture {
+    compact: bool = false
+    rtl: bool = false
+    checked: bool = false
+    hits: u64 = 0
+}
+
+priv fn draw_switches(s: SwitchFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let audio = plasma.Switch { checked: s.checked, disabled: false, rtl: s.rtl }
+    let locked = plasma.Switch { checked: true, disabled: true, size: .Large, placement: .Before, rtl: s.rtl }
+    let mute = plasma.Switch { checked: s.checked, disabled: false, size: .Small, placement: .Hidden, rtl: s.rtl }
+    v.col("switches",ui.Box { gap: 4.0 }) { mut v =>
+        audio.render(mut v,"audio","Audio output",p,1u64)
+        locked.render(mut v,"locked","Locked",p,100u64)
+        mute.render(mut v,"mute","Mute microphone",p,2u64)
+        mute.render(mut v,"empty","  ",p,100u64)
+    }
+}
+
+priv fn switch_hit(mut s: SwitchFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.hits += msg
+    s.checked = !s.checked
+    move cmds
+}
+
+test "standalone switch mirrors label order and thumb travel at both densities" {
+    let root = ui.key("switches")
+    let audio = root.child("audio")
+    let locked = root.child("locked")
+    let mute = root.child("mute")
+    let rail = audio.child("face").child("rail")
+    let label = audio.child("face").child("label")
+    for compact in [false,true] {
+        for rtl in [false,true] {
+            let s = SwitchFixture { compact, rtl }
+            let w = ui.Scene.new<u64>(320.0,160.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+            let h = if compact { 24.0f32 } else { 28.0f32 }
+            let target = w.rect_of(plasma.switch_id(audio)) ?? ui.Rect.zero()
+            let large = w.rect_of(plasma.switch_id(locked)) ?? ui.Rect.zero()
+            let small = w.rect_of(plasma.switch_id(mute)) ?? ui.Rect.zero()
+            assert target.h == h && large.h == h+8.0 && small.h == plasma.MIN_TARGET
+            assert small.w >= plasma.MIN_TARGET && small.w < target.w
+            let a = w.rect_of(rail) ?? ui.Rect.zero()
+            let b = w.rect_of(locked.child("face").child("rail")) ?? ui.Rect.zero()
+            let c = w.rect_of(mute.child("face").child("rail")) ?? ui.Rect.zero()
+            assert c.w > 0.0 && c.w < a.w && a.w < b.w
+            let after = w.rect_of(label) ?? ui.Rect.zero()
+            let before = w.rect_of(locked.child("face").child("label")) ?? ui.Rect.zero()
+            assert after.w > 0.0 && before.w > 0.0
+            assert (after.x < a.x) == rtl && (before.x > b.x) == rtl
+            assert w.a11y.node(label) is .None
+            assert w.rect_of(mute.child("face").child("label")) is .None
+            assert w.rect_of(plasma.switch_id(root.child("empty"))) is .None
+            let off = w.rect_of(rail.child("knob")) ?? ui.Rect.zero()
+            let x = if rtl { after.x+1.0 } else { after.right()-1.0 }
+            let y = after.y+after.h*0.5
+            w.input_with(mut s,.Down { x,y },draw_switches,switch_hit)
+            w.input_with(mut s,.Up { x,y },draw_switches,switch_hit)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+            let on = w.rect_of(rail.child("knob")) ?? ui.Rect.zero()
+            assert s.hits == 1 && s.checked && off.w > 0.0 && on.w == off.w
+            assert on.x != off.x && (on.x < off.x) == rtl
+        }
+    }
+}
+
+test "native switch keeps focus and name, skips disabled targets and activates a hidden label" {
+    let s = SwitchFixture {}
+    let w = ui.Scene.new<u64>(320.0,160.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    let root = ui.key("switches")
+    let audio = plasma.switch_id(root.child("audio"))
+    let locked = plasma.switch_id(root.child("locked"))
+    let mute = plasma.switch_id(root.child("mute"))
+    assert w.a11y.speak(audio) == "Audio output, switch"
+    assert w.a11y.speak(locked) == "Locked, switch, checked, dimmed"
+    assert w.control(locked) is .None
+    let r = w.rect_of(locked) ?? ui.Rect.zero()
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },draw_switches,switch_hit)
+    w.input_with(mut s,.Up { x,y },draw_switches,switch_hit)
+    w.input_with(mut s,.Activate { id: locked },draw_switches,switch_hit)
+    assert s.hits == 0 && w.focused() != locked
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },draw_switches,switch_hit)
+    assert w.focused() == audio && w.focus_visible()
+    w.input_with(mut s,.Key { key: .Space, mods: ui.Mods {} },draw_switches,switch_hit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    assert s.hits == 1 && w.focused() == audio && w.focus_visible()
+    assert w.a11y.speak(audio) == "Audio output, switch, checked"
+    w.input_with(mut s,.Key { key: .Enter, mods: ui.Mods {} },draw_switches,switch_hit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    assert s.hits == 2 && !s.checked && w.focused() == audio
+    w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },draw_switches,switch_hit)
+    assert w.focused() == mute && w.a11y.speak(mute) == "Mute microphone, switch"
+    w.input_with(mut s,.Activate { id: mute },draw_switches,switch_hit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    assert s.hits == 4 && w.a11y.speak(mute) == "Mute microphone, switch, checked"
+}
+
+test "warmed standalone switches redraw both states without heap allocations" {
+    let s = SwitchFixture { rtl: true, compact: true }
+    let w = ui.Scene.new<u64>(320.0,160.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_switches,switch_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_switches,switch_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_switches)
+    }
+    assert before == std.perf.heap_allocs() && s.hits == 120
+}

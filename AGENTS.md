@@ -7,11 +7,11 @@ These rules apply throughout this repository alongside the machine-wide instruct
 - Work locally only. Get Joe's explicit approval before committing, pushing or publishing. Approval for a local change does not authorize a release. Keep website work out of scope until Joe requests it.
 - Check `git status --short --branch` before editing. Preserve existing changes and coordinate with the Input Overlay lead before changing the consumer or its pin.
 - Run **one heavy job at a time**. On Joe's machine, share the Blood threads' lock for builds, suites, renderers and benchmarks, e.g. `flock "$HOME/.cache/blood-heavy.lock" ./run.sh --test`. Close test windows after capture.
-- If Joe requests workers, use only `opencode-go/deepseek-v4.1-flash` for independently checkable tasks. The lead verifies the source, diff and combined checks.
+- When Joe requests workers, prefer Astra 6.3 Medium when available. Choose any suitable model for each independently checkable task. The lead verifies the source, diff and combined checks.
 
 ## Blood R&D
 
-Plasma is a GPUI-style native UI library exploring Blood 0.0.24. Verify toolchain behavior against the matching local source and record limitations. Use Blood's package resolver and lockfile. Keep Linux staging temporary and document why it is needed.
+Plasma is a GPUI-style native UI library exploring Blood 0.0.25. Verify toolchain behavior against the matching local source and record limitations. Use Blood's package resolver and lockfile. Keep Linux staging temporary and document why it is needed.
 
 - [plasma/](plasma/) owns reusable controls and theme tokens. Controls send application-defined messages. Applications own state, effects, device access and network traffic.
 - [examples/gallery/](examples/gallery/) consumes the public API. Keep examples, keyboard behavior, tests and the [API guide](docs/api.md) in sync.

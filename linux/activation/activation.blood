@@ -1,4 +1,4 @@
-/// Opt-in extension for Plasma's staged Linux host on Blood 0.0.24.
+/// Opt-in extension for Plasma's staged Linux host on Blood 0.0.25.
 namespace ui
 
 @derive(Copy, Eq, Show)

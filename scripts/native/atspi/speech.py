@@ -2,7 +2,6 @@
 from pathlib import Path
 from xml.etree import ElementTree
 import os
-import re
 
 
 class Speech:
@@ -13,15 +12,24 @@ class Speech:
         self.log = (Path.home() / 'log/speech-dispatcher.log').open(errors='replace')
         self.log.seek(0, 2)
         self.utterances = []
+        self.pending = ""
 
     def read(self):
         # Read only new records. Speech Dispatcher's full trace also contains
         # queue, index and cancellation copies, which are not utterances.
         sent = []
-        for line in self.log:
-            match = re.search(r'Command sent to output module: \|(<speak>.*</speak>)\|', line)
-            if match:
-                sent.append(''.join(ElementTree.fromstring(match[1]).itertext()).strip())
+        # Alert titles and bodies can span lines. Keep an incomplete
+        # command until the output module receives the closing marker.
+        data = self.pending + self.log.read()
+        self.pending = ""
+        prefix = "Command sent to output module: |<speak>"
+        for command in data.split(prefix)[1:]:
+            xml, end, _ = command.partition("</speak>|")
+            if not end:
+                self.pending = prefix + command
+                continue
+            root = ElementTree.fromstring("<speak>" + xml + "</speak>")
+            sent.append("".join(root.itertext()).strip())
         self.utterances.extend(sent)
         return sent
 

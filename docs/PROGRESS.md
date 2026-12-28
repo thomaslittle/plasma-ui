@@ -4,26 +4,26 @@
 
 <!-- summary -->
 
-**Measured on 2026-12-28** · **8 of 36 milestones complete** · **26 of 153 capabilities verified** · 38 partial · 89 missing
+**Measured on 2026-12-28** · **17 of 36 milestones complete** · **68 of 153 capabilities verified** · 26 partial · 59 missing
 
-**In progress** · [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) · 0 of 4 checks complete for Tooltip
+**In progress** · [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) · 0 of 4 checks complete for Input OTP
 
-**Up next** · Hover Card → Sheet → Drawer → Toast queue
+**Up next** · Password Toggle Field → Text Selection → History → IME
 
 **[On hold](#on-hold)** · Text and font metrics
 
 <!-- /summary -->
 
-## Now · Tooltip
+## Now · Input OTP
 
-**Goal** · Give compact controls a short, accessible explanation on hover and keyboard focus. Reuse [placement](placement.md), the [window stack](stack.md) and [host scheduling](scheduling.md). Keep interactive content for Hover Card.
+**Goal** · Offer segmented one-time code entry with predictable focus and an explicit masking policy.
 
-- [ ] Specify delay, focus, Escape, pointer departure, owner removal, accessibility and placement when space is tight.
-- [ ] Implement and test timing, keyboard and pointer transitions, collision handling, teardown and accessible description without changing the trigger name or Tab order.
-- [ ] Exercise both densities and themes at wide and narrow sizes in private windows. Check AT-SPI and Orca and capture the result.
-- [ ] Compare release size, startup, idle and updates against Alert Dialog. Verify package and consumer compatibility.
+- [ ] Define length, digit, selection, masking and completion rules.
+- [ ] Test paste, replacement, deletion, focus movement and recovery from malformed input.
+- [ ] Check keyboard and pointer use, reader output and masking across themes and densities.
+- [ ] Measure redraw and idle costs and verify the Input Overlay consumer.
 
-**What follows** · Hover Card, Sheet and Drawer continue milestone 2.4. Text and font metrics remain on hold separately.
+**What follows** · Password Toggle Field is the other remaining capability in milestone 4.2.
 
 ## On hold
 
@@ -49,7 +49,7 @@ The [versioned package](consumer.md#verified-git-dependency) predates the local 
 - [x] **Private LinX activation integration** · LinX reported [tray and second-launch checks](activation.md#linx-handoff) passing for both destinations under virtual KWin. The shortcut portal and watcher were simulated. Physical desktop validation stays with LinX.
 - [ ] **Linux global shortcuts** · Open host integration gap, with no scheduled Plasma implementation. LinX wants to open Sound Map while another app has focus. LinX owns the preferred Ctrl+Alt+M binding and the action. A shared XDG GlobalShortcuts adapter would need to handle consent, the actual binding, activation, denial, session loss and cleanup without idle polling. This is separate from the in-window Portal component.
 
-**Measured in the local Blood 0.0.24 source.** `pkg/ui/kit/slider.blood` draws a horizontal track. `pkg/ui/view.blood` provides `View.on_drag` and `View.describe_range`. Plasma now uses those hooks. The generic desktop tree [retains the button fallback](slider.md#desktop-accessibility).
+**Measured in the local Blood 0.0.24 source.** `pkg/ui/kit/slider.blood` draws a horizontal track. `pkg/ui/view.blood` provides `View.on_drag` and `View.describe_range`. Plasma now uses those hooks. The generic desktop tree [retains the button fallback](slider.md#desktop-accessibility). The [optional Linux adapter](slider.md#linux-slider-reader) exposes the slider role and numeric range. LinX has the local handoff for its console check.
 
 **Measured by source inspection.** In Blood 0.0.24, `pkg/ui/window/shell.blood` gates `Window.register_hotkey` on `CAP_HOTKEYS`. The Linux implementation in `pkg/ui/linux/shell_linux.c` returns zero. Both X11 and Wayland use `ui_linux_poll_fds`. Input Overlay's `blood/linux/main.blood` and `tray.c` show how to wake a window from a D-Bus descriptor with `Window.watch_fd`, drain events, rearm the one-shot watch and close it explicitly. The watch covers read readiness. The adapter would still need to handle pending writes and deadlines. Plasma's [private GLib experiment](semantics.md#idle-with-the-accessibility-bus) is specific to accessibility. No shortcut registration was attempted.
 
@@ -59,7 +59,28 @@ Newest first. Each entry records the work verified at that point. Completing or 
 
 | Date | What changed | Evidence |
 | --- | --- | --- |
+| 2026-12-28 | Merged pull requests 3 to 39 with the local work. Command moved from MISSING to PARTIAL. Review fixes: a menu survives losing the entry behind an open submenu, a filtered table keeps its rows in view, a typed date moves the calendar cursor, Input and Input Group use the 3:1 field edge, the custom Navigation dialog exposes its description to screen readers again, the command palette has a dialog name on Linux, and the table sort arrow is drawn instead of using a missing font glyph. All 350 gallery tests and the native checks passed. | [Menu tests](../examples/gallery/menu_tests.blood), [table tests](../examples/gallery/table_tests.blood), [calendar tests](../examples/gallery/calendar_tests.blood), [dialog tests](../examples/gallery/dialog_tests.blood), [field edges](../examples/gallery/field_edge_tests.blood) |
 | 2026-12-28 | Menu, Dropdown Menu, Dropdown Button and Context Menu moved from MISSING to PARTIAL. All 174 gallery tests passed on Linux. Mouse and keyboard were driven in a private window in the light, dark and high contrast themes at both densities. Orca was not run. | [Menu](api.md#menu) |
+| 2026-12-28 | Documented 36 components and patterns with a checked example on each page. | [Core controls](https://github.com/joenilan/plasma-ui/pull/13), [Values](https://github.com/joenilan/plasma-ui/pull/14), [Forms](https://github.com/joenilan/plasma-ui/pull/15), [Presentation](https://github.com/joenilan/plasma-ui/pull/17), [Pickers](https://github.com/joenilan/plasma-ui/pull/18), [Display](https://github.com/joenilan/plasma-ui/pull/19), [Window host](https://github.com/joenilan/plasma-ui/pull/20), [Overlays](https://github.com/joenilan/plasma-ui/pull/21) |
+| 2026-12-28 | Added the guide checker, palette measurements and a changelog with a release note outline. | [Examples](https://github.com/joenilan/plasma-ui/pull/11), [contrast](https://github.com/joenilan/plasma-ui/pull/12), [release notes](https://github.com/joenilan/plasma-ui/pull/22) |
+| 2026-12-28 | Added a complete switch example and a component coverage table to the README. | [First window](https://github.com/joenilan/plasma-ui/pull/8) |
+| 2026-12-28 | Added prompts for review steps and verification limits. | [Pull request template](https://github.com/joenilan/plasma-ui/pull/7) |
+| 2026-12-28 | Added prompts for layout, keyboard and assistive input reports. | [Bug report template](https://github.com/joenilan/plasma-ui/pull/6) |
+| 2026-12-28 | Outlined the path from a reproducible gallery case to a reviewed contribution. | [Contributor guide](https://github.com/joenilan/plasma-ui/pull/5) |
+| 2026-12-28 | Collected keyboard, focus, announcement and Linux screen-reader checks in one guide. | [Accessibility guide](https://github.com/joenilan/plasma-ui/pull/4) |
+| 2026-12-28 | Added contrast checks for solid button fills and level segments. The gallery passed 165 tests on Linux. Field and panel outlines, high contrast level segments and the slider fill stay below 3:1. No capability status changed. | [Boundary tests](../examples/gallery/boundary_tests.blood) |
+| 2026-12-27 | Number Input and Form passed together in the working tree. The audit moved from 66 HAVE / 17 PARTIAL / 70 MISSING to 68 / 16 / 69. Milestone 4.2 is at 2 of 4, with 17 of 36 milestones complete. Fixed focus on Done and repeated spin values in Orca. | [Channel form checks and costs](number.md), [captures](screenshots/README.md#channel-form) |
+| 2026-12-27 | Field, Label, Input, Input Group and Textarea closed milestone 4.1 in the working tree. The audit moved from 61 HAVE / 20 PARTIAL / 72 MISSING to 66 / 17 / 70 and from 16 to 17 of 36 milestones. | [Labeled input checks and costs](inputs.md), [captures](screenshots/README.md#labeled-inputs) |
+| 2026-12-27 | Alert, Progress, Spinner, Skeleton and Shimmer closed milestone 3.6 in the working tree. The audit moved from 56 HAVE / 21 PARTIAL / 76 MISSING to 61 / 20 / 72 and from 15 to 16 of 36 milestones. | [Loading checks and costs](loading.md), [captures](screenshots/README.md#feedback-and-loading) |
+| 2026-12-27 | Separator, Aspect Ratio, Card, Group Box, Description List, Item and Empty closed milestone 3.5 in the working tree. The audit moved from 49 HAVE / 23 PARTIAL / 81 MISSING to 56 / 21 / 76 and from 14 to 15 of 36 milestones. | [Mix queue checks and costs](content.md), [captures](screenshots/README.md#content-layout) |
+| 2026-12-27 | Badge, Tag, Kbd, Typography and Link closed milestone 3.4 in the working tree. The audit moved from 44 HAVE / 24 PARTIAL / 85 MISSING to 49 / 23 / 81 and from 13 to 14 of 36 milestones. | [Labels checks and costs](labels.md), [captures](screenshots/README.md#labels-type-and-links) |
+| 2026-12-27 | Icon, Accessible Icon, Visually Hidden, Image and Avatar closed milestone 3.3 in the working tree. The audit moved from 39 HAVE / 24 PARTIAL / 90 MISSING to 44 / 24 / 85 and from 12 to 13 of 36 milestones. | [Media checks and costs](media.md), [captures](screenshots/README.md#icons-and-images) |
+| 2026-12-27 | Switch, Checkbox, Radio and Radio Group closed milestone 3.2 in the working tree. The audit moved from 35 HAVE / 27 PARTIAL / 91 MISSING to 39 / 24 / 90 and from 11 to 12 of 36 milestones. | [Routing checks and costs](choices.md), [captures](screenshots/README.md#binary-and-exclusive-choices) |
+| 2026-12-27 | Button, Button Group and Toggle Group closed milestone 3.1 in the working tree. The audit moved from 32 HAVE / 29 PARTIAL / 92 MISSING to 35 / 27 / 91 and from 10 to 11 of 36 milestones. | [Studio Mix checks and costs](actions.md), [captures](screenshots/README.md#actions-and-toggles) |
+| 2026-12-27 | Toast queue and Toast closed milestone 2.5 in the working tree. The audit moved from 30 HAVE / 29 PARTIAL / 94 MISSING to 32 / 29 / 92 and from 9 to 10 of 36 milestones. All 198 gallery tests and 67 working-tree Overlay tests passed. | [Queue timing](toast-queue.md), [private checks and cost](toast.md#gallery-verification), [captures](screenshots/README.md#notifications) |
+| 2026-12-27 | Tooltip, Hover Card, Sheet and Drawer closed milestone 2.4 in the working tree. The audit moved from 26 HAVE / 29 PARTIAL / 98 MISSING to 30 / 29 / 94 and from 8 to 9 of 36 milestones. The combined gallery passed 186 tests. | [Input, accessibility and performance](surfaces.md), [captures](screenshots/README.md#hover-surfaces-and-side-panels) |
+| 2026-12-27 | Migrated both workspaces to Blood 0.0.25. All 164 gallery tests and 67 Overlay tests passed. Checked the pinned consumer snapshot and the current library separately. No capability or milestone count changed. | [Linux checks](consumer.md#current-blood-0025-workspace), [captures](screenshots/README.md#blood-0025) |
+| 2026-12-27 | Verified the Linux slider role, signed range, formatted values, disabled state and focus in the private gallery. Orca announced changes and added an incorrect percentage on initial focus. Sent LinX the local adapter details. Slider stays PARTIAL and Tooltip stays active. | [Linux slider reader](slider.md#linux-slider-reader) |
 | 2026-12-27 | Alert Dialog closed milestone 2.3. The audit moved from 25 HAVE / 30 PARTIAL / 98 MISSING to 26 / 29 / 98, and from 7 to 8 of 36 complete milestones. Both Blood versions passed the gallery and Orca checks. Tooltip starts 2.4. | [Release probes](alert-dialog.md#release-probes), [compatibility](alert-dialog.md#compatibility) |
 | 2026-12-27 | Rejected Unicode whitespace-only alert labels. All 164 gallery tests passed. Checked cancel-first focus, pending cancellation, failure, Retry and focus return in private windows. Orca and independent AT-SPI checks passed. | [Controller](alert-dialog.md#controller-checks), [private checks](alert-dialog.md#private-gallery), [screenshots](screenshots/README.md#alert-dialog) |
 | 2026-12-27 | Published Plasma UI under the MIT License and updated the guides to match. No capability status changed. | [License](../LICENSE) |
@@ -176,7 +197,7 @@ Newest first. Each entry records the work verified at that point. Completing or 
 | 2026-12-26 | Mapped the LinX console to existing milestones and defined when to hand off the first local Slider trial. | [Consumer requirements and SDK baseline](#linx-handoff) |
 | 2026-12-26 | Established the accessibility baseline. The stock Linux host still disables screen-reader delivery. | [Scene tests and host probe](api.md#accessibility-baseline) |
 | 2026-12-26 | Verified the overlay against the same locked Blood release in an isolated copy. | [Consumer check](consumer.md#local-020-compatibility-check) |
-| 2026-12-26 | Migrated the workspace to Blood 0.0.24 and verified the native gallery in both themes. | [Linux build and captures](consumer.md#current-blood-0024-workspace) |
+| 2026-12-26 | Migrated the workspace to Blood 0.0.24 and verified the native gallery in both themes. | [Linux build and captures](consumer.md#historical-blood-0024-workspace) |
 | 2026-12-26 | Completed keyboard navigation. Focus, recovery and keyboard traversal now work together. | [Keyboard demo and measurements](keyboard.md) |
 | 2026-12-26 | Completed focus management, including recovery after a target disappears. | [Focus recovery](management.md) |
 | 2026-12-26 | Completed Focus Trap with inline and nested modal traversal. | [Focus tests and captures](focus.md) |
@@ -210,11 +231,11 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | Phase | Milestones done | Verified | Partial | Missing |
 |---|---:|---:|---:|---:|
 | [1. Focus, theme and host contracts](PARITY.md#1-focus-theme-and-host-contracts) | 5/6 | 15/16 | 1 | 0 |
-| [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 3/5 | 10/16 | 0 | 6 |
-| [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 0/6 | 1/30 | 9 | 20 |
-| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 0/4 | 0/17 | 9 | 8 |
+| [2. Layers, placement and feedback](PARITY.md#2-layers-placement-and-feedback) | 5/5 | 16/16 | 0 | 0 |
+| [3. Visual and interaction building blocks](PARITY.md#3-visual-and-interaction-building-blocks) | 6/6 | 30/30 | 0 | 0 |
+| [4. Editing and forms](PARITY.md#4-editing-and-forms) | 1/4 | 7/17 | 5 | 5 |
 | [5. Collections and navigation](PARITY.md#5-collections-and-navigation) | 0/4 | 0/22 | 7 | 15 |
-| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 9 | 9 |
+| [6. Composite workflows and desktop layout](PARITY.md#6-composite-workflows-and-desktop-layout) | 0/4 | 0/18 | 10 | 8 |
 | [7. Content, media and communication](PARITY.md#7-content-media-and-communication) | 0/3 | 0/14 | 2 | 12 |
 | [8. Specialized compositions](PARITY.md#8-specialized-compositions) | 0/4 | 0/20 | 1 | 19 |
 
@@ -229,16 +250,16 @@ Each link opens the exact acceptance criteria in the audit. Verified counts incl
 | [2.1 Layer ownership and dismissal](PARITY.md#21-layer-ownership-and-dismissal) | Complete | 5/5 | — |
 | [2.2 Anchored popups](PARITY.md#22-anchored-popups) | Complete | 3/3 | — |
 | [2.3 Dialogs and confirmations](PARITY.md#23-dialogs-and-confirmations) | Complete | 2/2 | — |
-| [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) | **In progress** | 0/4 | Tooltip |
-| [2.5 Notifications](PARITY.md#25-notifications) | Planned | 0/2 | Toast queue |
-| [3.1 Actions and toggles](PARITY.md#31-actions-and-toggles) | Planned | 1/4 | Button |
-| [3.2 Binary and exclusive choices](PARITY.md#32-binary-and-exclusive-choices) | Planned | 0/4 | Switch |
-| [3.3 Icons and images](PARITY.md#33-icons-and-images) | Planned | 0/5 | Icon |
-| [3.4 Labels, type and links](PARITY.md#34-labels-type-and-links) | Planned | 0/5 | Badge |
-| [3.5 Content layout](PARITY.md#35-content-layout) | Planned | 0/7 | Separator |
-| [3.6 Feedback and loading](PARITY.md#36-feedback-and-loading) | Planned | 0/5 | Alert |
-| [4.1 Labeled inputs](PARITY.md#41-labeled-inputs) | Planned | 0/5 | Field |
-| [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | Planned | 0/4 | Number Input |
+| [2.4 Hover surfaces and side panels](PARITY.md#24-hover-surfaces-and-side-panels) | Complete | 4/4 | — |
+| [2.5 Notifications](PARITY.md#25-notifications) | Complete | 2/2 | — |
+| [3.1 Actions and toggles](PARITY.md#31-actions-and-toggles) | Complete | 4/4 | — |
+| [3.2 Binary and exclusive choices](PARITY.md#32-binary-and-exclusive-choices) | Complete | 4/4 | — |
+| [3.3 Icons and images](PARITY.md#33-icons-and-images) | Complete | 5/5 | — |
+| [3.4 Labels, type and links](PARITY.md#34-labels-type-and-links) | Complete | 5/5 | — |
+| [3.5 Content layout](PARITY.md#35-content-layout) | Complete | 7/7 | — |
+| [3.6 Feedback and loading](PARITY.md#36-feedback-and-loading) | Complete | 5/5 | — |
+| [4.1 Labeled inputs](PARITY.md#41-labeled-inputs) | Complete | 5/5 | — |
+| [4.2 Specialized inputs and forms](PARITY.md#42-specialized-inputs-and-forms) | **In progress** | 2/4 | Input OTP |
 | [4.3 Editing, IME and clipboard](PARITY.md#43-editing-ime-and-clipboard) | Planned | 0/5 | Text Selection |
 | [4.4 Value pickers](PARITY.md#44-value-pickers) | Planned | 0/3 | Slider |
 | [5.1 Scrolling and virtual lists](PARITY.md#51-scrolling-and-virtual-lists) | Planned | 0/6 | Scroll Area |

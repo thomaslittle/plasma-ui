@@ -1,0 +1,91 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ContentEvent { Show, Back, Select, Remove, Restore, Repeat }
+
+@derive(Copy)
+pub struct ContentDemo {
+    active: bool = false
+    removed: bool = false
+    selected: bool = true
+    repeat: bool = false
+}
+
+fn content_link() -> ui.Id { body_id(3).child("preview").child("content") }
+fn mix_item() -> ui.Id { body_id(3).child("queue").child("controls").child("mix") }
+
+fn ContentDemo.handle(mut d: ContentDemo, event: ContentEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(plasma.item_id(mix_item()))
+        }
+        return
+    }
+    match event {
+        .Show => ()
+        .Back => { d = ContentDemo {}; cmds.focus(content_link()) }
+        .Select => if !d.removed { d.selected = !d.selected }
+        .Repeat => if d.selected && !d.removed { d.repeat = !d.repeat }
+        .Remove => if !d.removed {
+            d = ContentDemo { active: true, removed: true, selected: false }
+            cmds.focus(plasma.empty_action_id(body_id(3).child("empty")))
+        }
+        .Restore => if d.removed {
+            d = ContentDemo { active: true }
+            cmds.focus(plasma.item_id(mix_item()))
+        }
+    }
+}
+
+// Decorative sample, sized by the fitted artwork frame.
+priv fn mix_waveform(mut v: ui.View<Msg>, p: plasma.Palette) {
+    let keys = ["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s"]
+    let bars = [6.0f32,12.0,9.0,21.0,32.0,18.0,11.0,24.0,38.0,28.0,12.0,17.0,8.0,22.0,31.0,14.0,19.0,9.0,5.0]
+    let tile = v.style(ui.Style { bg: .Some(plasma.ink(p.background)),radius: p.tokens.corners.control })
+    let stroke = v.style(ui.Style { bg: .Some(plasma.ink(p.accent)),radius: 1.0 })
+    v.row("wave",ui.Box { w: .Fill,h: .Fill,style: tile,align: .Center,gap: 2.0,pad: ui.Insets.xy(7.0,0.0) }) { mut v =>
+        v.decorative()
+        for i in 0..bars.len() { v.rect(keys[i],ui.Box { w: .Fill,h: .Fixed(bars[i]),style: stroke }) }
+    }
+}
+
+fn content_example(d: ContentDemo, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
+    let m = p.metrics()
+    v.spacer("top",.Fill,.Fixed(m.gap))
+    if d.removed {
+        let empty = plasma.Empty { title: "Queue is empty",guidance: "Restore the studio mix to review its settings.",action: "Restore mix" }
+        empty.render(mut v,"empty",p,.Content(.Restore))
+        return
+    }
+    plasma.group_box(mut v,"queue","Play queue",p) { mut v =>
+        let item = plasma.Item { title: "Studio mix",secondary: "Voice and music",glyph: .Some(.Mic),
+            selected: d.selected,action: "Remove mix",symbol: "×" }
+        item.render(mut v,"mix",p,.Content(.Select),.Content(.Remove))
+    }
+    v.spacer("before",.Fill,.Fixed(m.gap))
+    plasma.separator(mut v,"boundary",plasma.SeparatorSpec {},p,"Mix settings")
+    v.spacer("after",.Fill,.Fixed(m.gap))
+    if !d.selected {
+        let empty = plasma.Empty { title: "No mix selected",guidance: "Select a mix in the queue to see its details." }
+        empty.render(mut v,"hint",p,.Unavailable)
+        return
+    }
+    let artwork = if p.density is .Compact { 88.0f32 } else { 104.0f32 }
+    let width = inner-2.0*m.inset-artwork-2.0*m.gap-1.0
+    plasma.card_with_actions(mut v,"details","Mix details",p,{ mut v =>
+        v.row("metadata",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+            plasma.aspect_ratio(mut v,"art",ui.Size { w: artwork,h: 64.0 },16.0/9.0) { mut v => mix_waveform(mut v,p) }
+            plasma.separator(mut v,"divider",plasma.SeparatorSpec { axis: .Vertical,length: .Some(42.0) },p)
+            plasma.description_list(mut v,"info",[
+                plasma.Description { key: "format",term: "Format",value: "Stereo" },
+                plasma.Description { key: "rate",term: "Sample rate",value: "48 kHz" }
+            ],width,p)
+        }
+    },{ mut v =>
+        v.row("playback",ui.Box { align: .Center,gap: m.gap }) { mut v =>
+            plasma.toggle(mut v,"repeat","Repeat",plasma.ToggleSpec { pressed: d.repeat },p,.Content(.Repeat))
+            plasma.typography(mut v,"state",if d.repeat { "Loop mix" } else { "Play once" },.Caption,p)
+        }
+    })
+}

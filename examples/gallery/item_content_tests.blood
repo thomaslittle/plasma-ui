@@ -1,0 +1,148 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct ItemContentFixture {
+    theme: plasma.Theme = plasma.Theme {}
+    selected: bool = false
+    hits: u64 = 0
+}
+
+priv fn draw_item_content(s: ItemContentFixture, mut v: ui.View<u64>) {
+    let p = s.theme.palette()
+    let locked = plasma.Item { title: "Master", selected: true, disabled: true, action: "Edit Master" }
+    let live = plasma.Item { title: "Studio", secondary: "Use this microphone for all new recording sessions",
+        glyph: .Some(.Mic), action: "Edit Studio", selected: s.selected }
+    let plain = plasma.Item { title: "Monitor", action: "  " }
+    let hint = plasma.Empty { title: "No inputs", guidance: "Connect a device.", action: "  " }
+    let retry = plasma.Empty { title: "No results", guidance: "Clear your filters to see all available audio devices.", action: "Clear filters" }
+    let blocked = plasma.Empty { title: "Offline", guidance: "Check the cable.", action: "Rescan", disabled: true }
+    v.col("content",ui.Box { gap: p.metrics().gap }) { mut v =>
+        locked.render(mut v,"locked",p,100u64,100u64)
+        blocked.render(mut v,"blocked",p,100u64)
+        live.render(mut v,"live",p,1u64,2u64)
+        plain.render(mut v,"plain",p,4u64,100u64)
+        hint.render(mut v,"hint",p,100u64)
+        retry.render(mut v,"retry",p,8u64)
+    }
+}
+
+priv fn item_content_hit(mut s: ItemContentFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.hits += msg
+    if msg == 1 { s.selected = !s.selected }
+    move cmds
+}
+
+test "item wraps inside the selectable target and keeps its icon action independent" {
+    let root = ui.key("content")
+    let live = root.child("live")
+    let face = live.child("select").child("face")
+    let select = plasma.item_id(live)
+    let edit = plasma.item_action_id(live)
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let s = ItemContentFixture { theme: plasma.Theme { mode, density } }
+            let w = ui.Scene.new<u64>(300.0,760.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+            let a = w.rect_of(select) ?? ui.Rect.zero()
+            let b = w.rect_of(edit) ?? ui.Rect.zero()
+            let media = w.rect_of(face.child("media")) ?? ui.Rect.zero()
+            let detail = w.rect_of(face.child("copy").child("secondary")) ?? ui.Rect.zero()
+            assert media.w == s.theme.palette().metrics().control && media.right() <= detail.x
+            assert detail.h > 20.0 && detail.right() <= a.right() && detail.bottom() <= a.bottom()
+            assert a.right() <= b.x && b.right() <= 300.0 && b.w == b.h && b.h >= plasma.MIN_TARGET
+            assert w.a11y.node(face.child("media")) is .None
+            assert w.a11y.speak(select) == "Studio, button, Use this microphone for all new recording sessions"
+            assert w.a11y.speak(edit) == "Edit Studio, button"
+            assert w.rect_of(plasma.item_action_id(root.child("plain"))) is .None
+            w.input_with(mut s,.Key { key: .Tab },draw_item_content,item_content_hit)
+            assert w.focused() == select && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Space },draw_item_content,item_content_hit)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+            assert s.selected && s.hits == 1 && w.focused() == select
+            assert w.a11y.speak(select) == "Studio, button, Use this microphone for all new recording sessions, selected"
+            w.input_with(mut s,.Key { key: .Tab },draw_item_content,item_content_hit)
+            assert w.focused() == edit && w.focus_visible()
+            w.input_with(mut s,.Key { key: .Enter },draw_item_content,item_content_hit)
+            assert s.selected && s.hits == 3
+            let x = detail.x+4.0
+            let y = detail.bottom()-3.0
+            w.input_with(mut s,.Down { x,y },draw_item_content,item_content_hit)
+            w.input_with(mut s,.Up { x,y },draw_item_content,item_content_hit)
+            assert !s.selected && s.hits == 4
+        }
+    }
+}
+
+test "disabled content stays readable and rejects accessible and pointer activation" {
+    let s = ItemContentFixture {}
+    let w = ui.Scene.new<u64>(300.0,760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+    let root = ui.key("content")
+    let locked = root.child("locked")
+    let select = plasma.item_id(locked)
+    let edit = plasma.item_action_id(locked)
+    let scan = plasma.empty_action_id(root.child("blocked"))
+    assert w.a11y.speak(select) == "Master, button, selected, dimmed"
+    assert w.a11y.speak(edit) == "Edit Master, button, dimmed"
+    assert w.a11y.speak(scan) == "Rescan, button, dimmed"
+    for id in [select,edit,scan] {
+        assert w.control(id) is .None
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },draw_item_content,item_content_hit)
+        w.input_with(mut s,.Up { x,y },draw_item_content,item_content_hit)
+        w.input_with(mut s,.Activate { id },draw_item_content,item_content_hit)
+        assert s.hits == 0 && w.focused() != id
+    }
+}
+
+test "empty guidance wraps above the optional action and passive states add no tab stop" {
+    let root = ui.key("content")
+    let hint = root.child("hint")
+    let retry = root.child("retry")
+    let action = plasma.empty_action_id(retry)
+    for density in [plasma.Density.Regular,.Compact] {
+        let s = ItemContentFixture { theme: plasma.Theme { mode: .Light, density } }
+        let w = ui.Scene.new<u64>(300.0,760.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+        assert w.a11y.speak(hint.child("title")) == "No inputs, heading"
+        assert w.a11y.speak(hint.child("guidance")) == "Connect a device., text"
+        assert w.rect_of(plasma.empty_action_id(hint)) is .None
+        assert w.a11y.speak(action) == "Clear filters, button"
+        let title = w.rect_of(retry.child("title")) ?? ui.Rect.zero()
+        let guidance = w.rect_of(retry.child("guidance")) ?? ui.Rect.zero()
+        let button = w.rect_of(action) ?? ui.Rect.zero()
+        assert title.h > 0.0 && title.bottom() <= guidance.y
+        assert guidance.h > 20.0 && guidance.bottom() <= button.y
+        assert button.h >= plasma.MIN_TARGET && button.w == guidance.w
+        assert button.x > 0.0 && button.right() < 300.0
+        for _ in 0..3u64 { w.input_with(mut s,.Key { key: .Tab },draw_item_content,item_content_hit) }
+        assert w.focused() == plasma.item_id(root.child("plain"))
+        w.input_with(mut s,.Key { key: .Tab },draw_item_content,item_content_hit)
+        assert w.focused() == action && w.focus_visible()
+        w.input_with(mut s,.Key { key: .Enter },draw_item_content,item_content_hit)
+        assert s.hits == 8
+        w.input_with(mut s,.Activate { id: action },draw_item_content,item_content_hit)
+        assert s.hits == 16
+    }
+}
+
+test "warmed item selection and empty state redraws reuse heap storage" {
+    let s = ItemContentFixture {}
+    let w = ui.Scene.new<u64>(300.0,760.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_item_content,item_content_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+    }
+    let before = std.perf.heap_allocs()
+    for _ in 0..100u64 {
+        ui.dispatch_with(mut w,mut s,1u64,draw_item_content,item_content_hit)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_item_content)
+    }
+    assert before == std.perf.heap_allocs() && s.hits == 120
+}

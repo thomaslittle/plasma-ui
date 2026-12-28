@@ -1,0 +1,105 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum KeyPlatform { Linux, Mac, Windows }
+
+@derive(Copy, Eq)
+pub enum KeyNotation { Names, Symbols }
+
+// Display also accepts bare keys and Tab, even when shortcuts() won't bind them.
+priv fn kbd_valid(key: ui.KeyIn) -> bool {
+    if key is .Hotkey { id: _ } { return false }
+    if key is .F { n } { return n > 0 && n <= 12 }
+    if key is .Char { ch } {
+        if ch < 33 || (ch >= 127 && ch <= 159) || (ch >= 0xf700 && ch <= 0xf8ff)
+            || ch > 0x10ffff || (ch >= 0xd800 && ch <= 0xdfff) { return false }
+        let c = std.text.Char(ch)
+        return !std.text.is_whitespace(c) && std.text.char_width(c) > 0
+    }
+    true
+}
+
+priv fn kbd_chord(mut out: Vec<u8>, s: Shortcut, platform: KeyPlatform, notation: KeyNotation, readable: bool) {
+    let mac = platform is .Mac
+    let symbols = mac && notation is .Symbols && !readable
+    let m = s.mods
+    if m.ctrl {
+        if readable { out.push_str("Control + ") }
+        else if symbols { out.push_str("⌃") }
+        else { out.push_str("Ctrl+") }
+    }
+    if m.opt {
+        if symbols { out.push_str("⌥") }
+        else if mac { out.push_str(if readable { "Option + " } else { "Opt+" }) }
+        else if readable { out.push_str("Alt + ") }
+        else { out.push_str("Alt+") }
+    }
+    if m.cmd {
+        if symbols { out.push_str("⌘") }
+        else if mac { out.push_str(if readable { "Command + " } else { "Cmd+" }) }
+        else if platform is .Windows { out.push_str(if readable { "Windows + " } else { "Win+" }) }
+        else { out.push_str(if readable { "Super + " } else { "Super+" }) }
+    }
+    if m.shift {
+        if symbols { out.push_str("⇧") }
+        else { out.push_str(if readable { "Shift + " } else { "Shift+" }) }
+    }
+    match s.key {
+        .Char { ch } => {
+            let letter = if ch >= 'a' && ch <= 'z' { ch-32u32 } else { ch }
+            let _ = out.push_scalar(letter)
+        }
+        .F { n } => {
+            out.push_str("F")
+            out.push_u64(n.to_u64())
+        }
+        .Tab => out.push_str("Tab")
+        .Enter => out.push_str(if symbols { "↩" } else if mac { "Return" } else { "Enter" })
+        .Escape => out.push_str(if readable { "Escape" } else { "Esc" })
+        .Backspace => out.push_str(if readable { "Backspace" } else if symbols { "⌫" } else { "Bksp" })
+        .Space => out.push_str("Space")
+        .Insert => out.push_str(if readable { "Insert" } else { "Ins" })
+        .Delete => out.push_str(if readable { "Delete" } else if symbols { "⌦" } else { "Del" })
+        .Home => out.push_str("Home")
+        .End => out.push_str("End")
+        .PageUp => out.push_str(if readable { "Page Up" } else { "PgUp" })
+        .PageDown => out.push_str(if readable { "Page Down" } else { "PgDn" })
+        .Left => out.push_str(if readable { "Left arrow" } else if notation is .Symbols { "←" } else { "Left" })
+        .Right => out.push_str(if readable { "Right arrow" } else if notation is .Symbols { "→" } else { "Right" })
+        .Up => out.push_str(if readable { "Up arrow" } else if notation is .Symbols { "↑" } else { "Up" })
+        .Down => out.push_str(if readable { "Down arrow" } else if notation is .Symbols { "↓" } else { "Down" })
+        .Hotkey { id: _ } => {}
+    }
+}
+
+// Blood 0.0.25 appends text at the end of Decl.bytes. Extend only the
+// immediately preceding empty text span, before any mark or sibling.
+priv fn kbd_span<Msg>(mut v: ui.View<Msg>, s: Shortcut, platform: KeyPlatform, notation: KeyNotation, readable: bool) {
+    let i = v.decl.len()-1
+    let start = v.decl.bytes.len()
+    kbd_chord(mut v.decl.bytes,s,platform,notation,readable)
+    v.decl.text_len[i] = (v.decl.bytes.len()-start).to_u32()
+}
+
+/// Passive shortcut hint. The caller owns the binding and platform choice.
+pub fn kbd<Msg>(mut v: ui.View<Msg>, key: str, shortcut: Shortcut, platform: KeyPlatform, p: Palette,
+    notation: KeyNotation = .Names) {
+    if key.trim_view().len() == 0 || !kbd_valid(shortcut.key) { return }
+    let cap = v.style(ui.Style {
+        bg: .Some(ink(p.control)), radius: p.tokens.corners.control,
+        border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke
+    })
+    let fg = if shortcut.disabled { p.disabled_ink() } else { p.text }
+    let face = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,fg)
+    let hidden = v.style(ui.Style { font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()),
+        skip_text_measure: true })
+    let m = p.metrics()
+    v.stack(key,ui.Box { w: .Hug, h: .Hug, style: cap, pad: ui.Insets.xy(m.gap,m.row_pad) }) { mut v =>
+        v.text("chord","",face)
+        kbd_span(mut v,shortcut,platform,notation,false)
+        v.decorative()
+        v.text_box("label","",.Fill,.Fill,hidden)
+        kbd_span(mut v,shortcut,platform,notation,true)
+        if shortcut.disabled { v.describe(ui.DISABLED,"") }
+    }
+}

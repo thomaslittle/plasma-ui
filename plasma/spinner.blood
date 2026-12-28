@@ -1,0 +1,28 @@
+namespace plasma
+
+/// Host hint on the named image only. Blood 0.0.25 has no busy role.
+/// Like the separator marks, this carries no label or numeric value.
+pub const MARK_SPINNER: u8 = 242u8
+
+/// Supply a localized busy label, or omit it when a nearby status owns
+/// the announcement. One turn per caller-supplied cycle, no frame requests.
+pub fn spinner<Msg>(mut v: ui.View<Msg>, key: str, phase: f32, reduced: bool, p: Palette,
+    label: str = "", size: f32 = 0.0) {
+    let side = if std.f32.is_finite(size) && size > 0.0 {
+        std.num.max<f32>(8.0,std.num.min<f32>(size,512.0))
+    } else { p.metrics().control-8.0 }
+    let turn = if reduced || phase >= 1.0 { 0.0f32 } else { ui.clamp01(phase) }
+    let start = turn*6.2831853-1.5707963
+    let center = ui.canvas.Pt.new(side*0.5,side*0.5)
+    let node = v.node_count().to_u32()
+    v.canvas_static(key,ui.Size { w: side,h: side }) { mut c =>
+        c.arc(center,side*0.4,start,start+4.712389,ui.canvas.StrokeStyle {
+            width: side*0.125,ink: ink(p.accent),caps: ui.CAP_ROUND
+        })
+    }
+    if label.trim_view().len() == 0 { v.decorative(); return }
+    v.describe_image(label)
+    ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+        node,extra: MARK_SPINNER,flags: 0u8,value_at: 0u32,value_len: 0u32
+    })
+}

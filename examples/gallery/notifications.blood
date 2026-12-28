@@ -1,0 +1,145 @@
+namespace gallery
+
+@derive(Copy)
+pub enum NotifyEvent { Show, Back, Push(u64), Action(u64), Dismiss(u64) }
+
+pub struct Notifications {
+    active: bool = false
+    queue: plasma.ToastQueue = plasma.ToastQueue.new()
+    result: u64 = 0
+    blurred: bool = false
+    x: f32 = -1.0
+    y: f32 = -1.0
+}
+
+fn Notifications.reset(mut d: Notifications, active: bool) {
+    d.active = active
+    d.queue.clear()
+    d.result = 0
+    d.blurred = false
+    d.x = -1.0
+    d.y = -1.0
+}
+
+fn notify_button(key: u64) -> ui.Id {
+    body_id(6).child("examples").child(if key == 1 { "save" } else if key == 2 { "remove" } else { "sync" })
+}
+
+fn notification_id() -> ui.Id { ui.key("shell").child("notifications").child("frame").child("toast") }
+
+priv fn notification(key: u64) -> plasma.Toast {
+    if key == 1 { return plasma.Toast { title: "Mix saved",detail: "A local copy is ready.",tone: .Success } }
+    if key == 2 { return plasma.Toast { title: "Track removed",detail: "Voice was removed from the mix.",action: "Undo" } }
+    plasma.Toast { title: "Sync failed",detail: "The studio is offline.",tone: .Error,action: "Retry" }
+}
+
+fn Notifications.feedback(d: Notifications) -> (plasma.AnnouncementKind,str) {
+    let key = d.queue.key()
+    if key == 0 {
+        if d.result == 2 { return (.Status,"Voice restored.") }
+        if d.result == 3 { return (.Status,"Sync complete.") }
+        return (.Status,"")
+    }
+    let priority = notification(key).priority()
+    if key == 1 { return (priority,"Mix saved. A local copy is ready.") }
+    if key == 2 { return (priority,"Track removed. Voice was removed from the mix.") }
+    (priority,"Sync failed. The studio is offline.")
+}
+
+fn notify_event(mut d: Notifications, event: NotifyEvent, mut cmds: ui.Cmds<Msg>, now: u64) {
+    if event is .Show && !d.active {
+        d.reset(true)
+        cmds.focus(notify_button(1))
+        return
+    }
+    if !d.active { return }
+    if event is .Back {
+        d.reset(false)
+        cmds.focus(body_id(6).child("more").child("show"))
+    } else if event is .Push(k) && k > 0 && k <= 3 {
+        let duration = if k == 1 { 5_000_000_000u64 } else { 0u64 }
+        if d.queue.push(k,duration,now) { d.result = 0 }
+    } else {
+        let key = d.queue.key()
+        if key == 0 { return }
+        if event is .Action(token) && key != 1 && d.queue.dismiss(token,now) {
+            d.result = key
+            cmds.focus(notify_button(key))
+        } else if event is .Dismiss(token) && d.queue.dismiss(token,now) {
+            cmds.focus(notify_button(key))
+        }
+    }
+}
+
+fn notification_tick(mut d: Notifications, scene: ui.Scene<Msg>, now: u64) -> bool {
+    if d.queue.count() == 0 { return false }
+    let id = notification_id()
+    let rect = scene.rect_of(id) ?? ui.Rect.zero()
+    let focus = scene.focused()
+    let inside = focus == plasma.toast_action_id(id) || focus == plasma.toast_dismiss_id(id)
+    d.queue.pause(d.blurred || inside || rect.contains(d.x,d.y),now)
+    d.queue.advance(now)
+}
+
+fn notification_filter(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    if ev.kind == ui.engine.EV_BLUR || ev.kind == ui.engine.EV_RESIZE {
+        if ev.kind == ui.engine.EV_BLUR { s.notifications.blurred = true }
+        s.notifications.x = -1.0
+        s.notifications.y = -1.0
+    }
+    if ev.kind == ui.engine.EV_FOCUS { s.notifications.blurred = false }
+    if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN {
+        s.notifications.x = ev.a.to_f32()/16.0
+        s.notifications.y = ev.b.to_f32()/16.0
+    }
+    if ev.kind == ui.engine.EV_KEY && ui.engine.mac_key(ev.a) is .Escape {
+        let id = notification_id()
+        if scene.focused() == plasma.toast_action_id(id) || scene.focused() == plasma.toast_dismiss_id(id) {
+            let token = s.notifications.queue.token()
+            ui.dispatch_with(mut scene,mut s,.Notify(.Dismiss(token)),draw,on)
+            return true
+        }
+    }
+    false
+}
+
+fn notification_example(d: Notifications, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    v.row("tools",ui.Box { h: .Fixed(44.0),align: .Center }) { mut v =>
+        v.text("section","STUDIO MIX",label)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"back","Back to Status",.Quiet,p,.Notify(.Back))
+    }
+    plasma.rule(mut v,"start",p)
+    v.row("examples",ui.Box { h: .Fixed(58.0),gap: p.metrics().gap,align: .Center }) { mut v =>
+        plasma.button(mut v,"save","Save mix",.Normal,p,.Notify(.Push(1)))
+        plasma.button(mut v,"remove","Remove",.Normal,p,.Notify(.Push(2)))
+        plasma.button(mut v,"sync","Sync",.Normal,p,.Notify(.Push(3)))
+    }
+    v.text_box("help",if inner < 400.0 { "Hover or focus to pause the timer." } else {
+        "Save mix lasts five seconds. Hover or focus the toast to pause it."
+    },.Fill,.Hug,note)
+    v.row("count",ui.Box { h: .Fixed(52.0),align: .Center }) { mut v =>
+        let n = d.queue.count()
+        v.text("pending",if n == 0 { "Queue empty" } else if n == 1 { "1 visible" }
+            else if n == 2 { "1 visible  ·  1 waiting" } else { "1 visible  ·  2 waiting" },label)
+        v.space()
+        v.text("outcome",if d.result == 2 { "Voice restored" } else if d.result == 3 { "Sync complete" } else { "Local demo" },note)
+    }
+    plasma.rule(mut v,"line",p)
+}
+
+fn notification_float(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if s.notifications.queue.count() == 0 { return }
+    let portal = plasma.Portal { host: ui.key("shell"),origin: body_id(6),owner: s.root.current() }
+    let layout = plasma.PortalLayout { align: .End,justify: .End,pad: ui.Insets { right: 16.0,bottom: 36.0 } }
+    let _ = portal.render(mut v,s.root,"notifications",layout) { mut v =>
+        let width = if v.width() < 560.0 { 280.0f32 } else { 340.0f32 }
+        let frame = v.open_col("frame",ui.Box { w: .Fixed(width) })
+        defer v.end(move frame)
+        let token = s.notifications.queue.token()
+        notification(s.notifications.queue.key()).render(mut v,"toast",p,.Notify(.Action(token)),.Notify(.Dismiss(token)))
+    }
+}

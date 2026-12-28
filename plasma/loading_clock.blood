@@ -1,0 +1,37 @@
+namespace plasma
+
+// One phase per visible group. The application supplies the same monotonic
+// nanoseconds as its window schedule. No callbacks or animation threads.
+@derive(Copy)
+pub struct LoadingClock {
+    priv interval: Interval = Interval.new()
+    priv start: u64 = 0
+    priv frame: u64 = 0
+}
+
+const LOADING_STEP_NS: u64 = 40_000_000
+const LOADING_FRAMES: u64 = 30
+
+pub fn LoadingClock.new() -> LoadingClock { LoadingClock {} }
+
+pub fn LoadingClock.phase(c: LoadingClock) -> f32 {
+    c.frame.to_f32()/LOADING_FRAMES.to_f32()
+}
+
+pub fn LoadingClock.wakeup(c: LoadingClock) -> ui.Wakeup { c.interval.wakeup() }
+
+/// Pass false on pause, reduced motion, completion or removal. Return true
+/// only when the sampled phase changes. Missed frames coalesce into one.
+pub fn LoadingClock.advance(mut c: LoadingClock, running: bool, now: u64) -> bool {
+    let previous = c.frame
+    if !running {
+        c = LoadingClock {}
+    } else if c.interval.wakeup() is .Idle || now < c.start {
+        c.start = now
+        c.frame = 0
+        c.interval.start(now,LOADING_STEP_NS)
+    } else if c.interval.poll(now) {
+        c.frame = ((now-c.start)/LOADING_STEP_NS)%LOADING_FRAMES
+    }
+    previous != c.frame
+}

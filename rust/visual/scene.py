@@ -5,7 +5,7 @@ import tempfile, os
 from capture import capture
 
 @contextmanager
-def scene(binary,folder,exercise,args=()):
+def scene(binary,folder,exercise,args=(),size=(472,334)):
     root=Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         Path("bus.conf").write_text(f"""<busconfig>
@@ -26,5 +26,5 @@ def scene(binary,folder,exercise,args=()):
                 pid=int(Path("pid").read_text())
                 if Path(f"/proc/{pid}/exe").resolve()==(binary).resolve():
                     os.kill(pid,15)
-        capture(wrapper,folder,exercise,args=[root/'visual/audit-session',binary,*args],shutdown=shutdown)
+        capture(wrapper,folder,exercise,size=size,args=[root/'visual/audit-session',binary,*args],shutdown=shutdown)
         yield

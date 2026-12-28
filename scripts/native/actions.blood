@@ -1,0 +1,48 @@
+namespace gallery
+
+// Dispatch real application messages, apply focus commands and commit the
+// scene offscreen. This excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..3u64 {
+            let s = State { page: 1, actions: ActionDemo { active: variant != 0, vertical: variant == 2 } }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let buttons = transport_targets()
+            let channels = monitor_targets(s.actions)
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let msg: Msg = if variant == 0 {
+                    if i%2 == 0 { Msg.Click } else { Msg.Clear }
+                } else {
+                    match i%6 {
+                        0 | 1 => Msg.Actions(.Busy)
+                        2 => Msg.Actions(.Transport(.Activate(buttons[0].id)))
+                        3 => Msg.Actions(.Monitor(.Activate(channels[1].id)))
+                        4 => Msg.Actions(.Transport(.Activate(buttons[2].id)))
+                        _ => Msg.Actions(.Monitor(.Activate(channels[1].id)))
+                    }
+                }
+                ui.dispatch_with(mut w,mut s,move msg,draw,on)
+                if w.step_with(s,mut sh,ui.OutlineText {},draw) is .Idle { return 2 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let path = match variant { 0 => "buttons", 1 => "horizontal", _ => "vertical" }
+            std.sys.Stdio.eprintln("path=${path} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+            if variant != 0 && (s.actions.status != 4 || s.actions.busy || s.actions.pressed[1]) { return 3 }
+            if calls != 0 || size != 0 { return 1 }
+        }
+    }
+    0
+}

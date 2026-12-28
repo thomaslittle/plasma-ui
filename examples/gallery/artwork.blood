@@ -1,0 +1,75 @@
+namespace gallery
+
+// Generate a small local sleeve and a matching square artist tile once.
+// No file, network or device dependencies in the sample.
+priv fn distance(a: u64,b: u64) -> u64 { if a >= b { a-b } else { b-a } }
+
+priv fn ridge(x: u64, period: u64) -> u64 { distance(x%period,period/2) }
+
+priv fn sleeve(x: u64, y: u64) -> u64 {
+    let dx = distance(x,318)
+    let dy = distance(y,88)
+    if y >= 146 {
+        if y > 191+ridge(x+20,320)/3 || (x < 106 && y > 154+x/2) { return 0x171531 }
+        if dx < 42+(y*31)%23 && y%8 < 3 && (x+y*17)%51 > 7 { return 0xffb688 }
+        if (x+57*y)%97 < 43 && y%13 == 1 { return 0x9689ed }
+        return 0x514d9e-((y-146)/3)*0x010100
+    }
+    if y > 94+ridge(x+7,216)/2+ridge(x+8,48)/3 { return 0x34285c }
+    if y > 69+ridge(x+63,252)/2+ridge(x+51,60)/2 { return 0x654788 }
+    if dx*dx+dy*dy < 36*36 { return 0xffedb0 }
+    if y < 65 && (x*739+y*233+x*y*29)%1237 == 0 { return 0xfff7de }
+    let r = 53+196*y/146
+    let g = 41+99*y/146
+    let b = 119+44*y/146
+    r*65536+g*256+b
+}
+
+priv fn tile(x: u64, y: u64) -> u64 {
+    let dx = distance(x,40)
+    let dy = distance(y,40)
+    if dx*dx+dy*dy < 26*26 {
+        if dx*dx+dy*dy < 10*10 { return 0xffdc9c }
+        return 0x2d225b
+    }
+    if x+y < 80 { 0xfb997b } else { 0xc7a1ff }
+}
+
+pub struct Artwork {
+    cache: plasma.ImageCache = plasma.ImageCache.new()
+    prepared: bool = false
+    cover: plasma.ImageSource = plasma.ImageSource {}
+    artist: ui.ImageId = ui.ImageId.none()
+}
+
+priv fn Artwork.upload(mut art: Artwork, mut window: ui.Window, key: u64, w: u64,h: u64) -> plasma.ImageSource needs { ui.WindowHost } {
+    if art.cache.get(key) is .Some(src) { return src }
+    let bytes = Vec.with_capacity<u8>(4*w*h)
+    for y in 0..h {
+        for x in 0..w {
+            let rgb = if key == 1 { sleeve(x,y) } else { tile(x,y) }
+            bytes.push((rgb/65536).to_u8())
+            bytes.push((rgb/256%256).to_u8())
+            bytes.push((rgb%256).to_u8())
+            bytes.push(255u8)
+        }
+    }
+    let id = window.upload_image(bytes.view_of(),w,h)
+    let source = plasma.ImageSource { id,width: w.to_f32(),height: h.to_f32() }
+    let .Some(old) = art.cache.put(key,source) else { window.release_image(id); return plasma.ImageSource {} }
+    window.release_image(old)
+    source
+}
+
+fn Artwork.prepare(mut art: Artwork, mut window: ui.Window) -> bool needs { ui.WindowHost } {
+    if art.prepared { return false }
+    art.cover = art.upload(mut window,1,480,216)
+    art.artist = art.upload(mut window,2,80,80).id
+    art.prepared = true
+    true
+}
+
+pub fn Artwork.close(mut art: Artwork, mut window: ui.Window) needs { ui.WindowHost } {
+    while art.cache.pop() is .Some(id) { window.release_image(id) }
+    art = Artwork {}
+}

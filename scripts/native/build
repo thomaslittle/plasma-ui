@@ -22,7 +22,7 @@ case "$1" in
     drag)
         (cd "$stage"; blood --db "$PWD/.blood" lint drag; blood --db "$PWD/.blood" test drag --release --show-output)
         ;;
-    session|focus|management|slot|portal|layer|stack|placement|popup|popover|dialog|alert|keyboard|semantics|slider|theme|density|direction|picker|localization|typebench|transitions|resize)
+    session|focus|management|slot|portal|layer|stack|placement|popup|popover|dialog|alert|toasts|actions|choices|media|labels|content|loading|inputs|number|keyboard|semantics|slider|theme|density|direction|picker|localization|typebench|transitions|resize)
         # These headless probes replace the program root. The window tests
         # target the original entry and are linted and run by the normal suite.
         sed -i '/^pub fn main()/,$d' "$stage/gallery/main.blood"

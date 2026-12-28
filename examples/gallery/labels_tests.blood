@@ -1,0 +1,147 @@
+namespace gallery
+
+priv fn draw_copy(label: str, mut v: ui.View<bool>) {
+    let p = plasma.Palette {}
+    v.col("copy",ui.Box.fill()) { mut v =>
+        plasma.typography(mut v,"title","Audio",.Heading,p)
+        plasma.typography(mut v,"body",label,.Body,p)
+        plasma.typography(mut v,"code","gain = -6",.Code,p)
+        plasma.link(mut v,"more",label,plasma.LinkSpec { width: .Fill },p,true)
+        plasma.link(mut v,"locked","Locked",plasma.LinkSpec { disabled: true },p,false)
+        plasma.link(mut v,"empty","  ",plasma.LinkSpec {},p,false)
+    }
+}
+
+test "semantic heading, body and code inherit the type scale and wrapping" {
+    let w = ui.Scene.new<bool>(116.0,520.0)
+    let sh = ui.FakeShell {}
+    let label = "Review channel settings before saving this session"
+    let _ = w.step_with(label,mut sh,ui.OutlineText {},draw_copy)
+    let root = ui.key("copy")
+    let title = root.child("title")
+    let body = root.child("body")
+    let code = root.child("code")
+    let .Some(t) = w.slab.v.decl.find(title) else { assert false; return }
+    let .Some(c) = w.slab.v.decl.find(code) else { assert false; return }
+    let p = plasma.Palette {}
+    assert w.slab.v.decl.font[t.to_u64()].effective_pt() == p.tokens.type_scale.heading
+    assert w.slab.v.decl.font[c.to_u64()].face == ui.FACE_MONO
+    assert w.a11y.speak(title) == "Audio, heading"
+    assert w.a11y.speak(code) == "gain = -6, text"
+    let r = w.rect_of(body) ?? ui.Rect.zero()
+    assert r.h > 30.0 && r.w == 116.0
+    let more = plasma.link_id(root.child("more"))
+    let target = w.rect_of(more) ?? ui.Rect.zero()
+    assert target.h > 30.0 && target.w == 116.0
+    assert w.control(more) is .Some && w.control(plasma.link_id(root.child("locked"))) is .None
+    assert w.a11y.node(plasma.link_id(root.child("empty"))) is .None
+}
+
+test "labels keep action order, restore focus on tag removal and return from a visited link" {
+    for theme in 0..3u64 {
+        for compact in [false,true] {
+            for width in [480.0f32,820.0f32] {
+                let s = State { page: 6,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: labels_link() },draw,on)
+                action_step(mut w,s)
+                let root = body_id(6)
+                let tags = root.child("tags")
+                let read = root.child("inbox").child("read")
+                let voice = plasma.tag_id(tags.child("voice"))
+                let remove = plasma.tag_remove_id(tags.child("voice"))
+                let music = plasma.tag_id(tags.child("music"))
+                let notes = plasma.link_id(root.child("links").child("notes"))
+                assert s.labels.active && w.focused() == read
+                for id in [read,voice,remove,music,notes] {
+                    let r = w.rect_of(id) ?? ui.Rect.zero()
+                    assert r.w >= 24.0 && r.h >= 24.0 && r.right() <= width && r.bottom() < 449.0
+                }
+                action_key(mut w,mut s,.Space)
+                assert s.labels.read
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == voice
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == remove
+                action_key(mut w,mut s,.Enter)
+                assert w.focused() == music && s.labels.removed && !s.labels.voice
+                w.input_with(mut s,.Key { key: .Char { ch: 'm' },mods: ui.Mods { cmd: true } },draw,on)
+                action_step(mut w,s)
+                assert s.labels.music && w.focused() == music
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == notes
+                action_key(mut w,mut s,.Enter)
+                assert s.labels.details && w.focused() == plasma.link_id(root.child("return"))
+                action_key(mut w,mut s,.Space)
+                assert w.focused() == notes && !s.labels.details && s.labels.visited
+                assert w.a11y.speak(notes) == "View mix notes, button, Visited"
+                w.input_with(mut s,.Activate { id: tags.child("restore") },draw,on)
+                action_step(mut w,s)
+                assert !s.labels.removed && w.focused() == voice
+                ui.dispatch_with(mut w,mut s,.Labels(.Back),draw,on)
+                action_step(mut w,s)
+                assert !s.labels.active && w.focused() == labels_link()
+            }
+        }
+    }
+}
+
+test "warmed label layouts reuse storage across visits and tag changes" {
+    let s = State { page: 6,labels: LabelDemo { active: true } }
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    let before = 0u64
+    for i in 0..120u64 {
+        if i == 20 { before = std.perf.heap_allocs() }
+        s.labels.visited = i%2 == 0
+        s.labels.music = i%3 == 0
+        s.labels.details = i%4 == 0
+        w.invalidate()
+        action_step(mut w,s)
+    }
+    assert std.perf.heap_allocs() == before
+}
+
+@derive(Copy)
+priv struct GuideFixture {
+    visits: u64 = 0
+}
+
+priv fn draw_guide(s: GuideFixture, mut v: ui.View<u64>) {
+    v.col("guide",ui.Box.fill()) { mut v =>
+        plasma.link(mut v,"manual","Learn how to set up audio routing for the entire session",
+            plasma.LinkSpec { visited: s.visits != 0,width: .Fill },plasma.Palette {},1u64,"Lu")
+        plasma.link(mut v,"unavailable","Unavailable",plasma.LinkSpec { disabled: true },plasma.Palette {},10u64)
+    }
+}
+
+priv fn follow_guide(mut s: GuideFixture, move delta: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.visits += delta
+    move cmds
+}
+
+test "wrapped link activates on the last line and disabled destinations reject pointer and reader requests" {
+    let s = GuideFixture {}
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.new<u64>(132.0,340.0)
+    let root = ui.key("guide")
+    let link = plasma.link_id(root.child("manual"))
+    let off = plasma.link_id(root.child("unavailable"))
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_guide)
+    for id in [off,link] {
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        assert r.w > 0.0 && r.h >= 24.0
+        let x = r.x+8.0
+        let y = r.bottom()-6.0
+        w.input_with(mut s,.Down { x,y },draw_guide,follow_guide)
+        w.input_with(mut s,.Up { x,y },draw_guide,follow_guide)
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_guide)
+        if id == off {
+            w.input_with(mut s,.Activate { id },draw_guide,follow_guide)
+            assert s.visits == 0 && w.focused() != id
+        } else {
+            assert r.h > 35.0 && s.visits == 1 && w.focused() == link
+            assert w.a11y.speak(link) == "Learn how to set up audio routing for the entire session, button, Lu"
+        }
+    }
+}

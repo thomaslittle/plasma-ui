@@ -1,0 +1,88 @@
+namespace plasma.atspi
+
+priv fn draw_range(value: f32, mut v: ui.View<u64>) {
+    v.button("gain","Voice",1)
+    v.describe(0u8,if value < -10.0 { "-12 dB" } else { "0 dB" })
+    if value <= 0.0 { v.describe_range(value,-60.0,0.0,true,true) }
+}
+
+test "numeric slider changes survive identical formatted text and removal of the mark" {
+    let scene = ui.Scene.new<u64>(320.0,100.0)
+    let shell = ui.FakeShell {}
+    let sliders = Vec.new<SemanticMark>()
+    let _ = scene.step_with(-12.0f32,mut shell,ui.OutlineText {},draw_range)
+    assert sync_marks(scene.a11y,scene.slab.v.decl,mut sliders)
+    assert sliders.len() == 1 && sliders[0].first == std.f32.to_bits(-12.0f32)
+    scene.invalidate()
+    let _ = scene.step_with(-12.25f32,mut shell,ui.OutlineText {},draw_range)
+    assert scene.a11y.update.is_empty()
+    assert sync_marks(scene.a11y,scene.slab.v.decl,mut sliders)
+    assert sliders[0].first == std.f32.to_bits(-12.25f32)
+    let allocations = std.perf.heap_allocs()
+    for _ in 0..100u64 { assert !sync_marks(scene.a11y,scene.slab.v.decl,mut sliders) }
+    assert std.perf.heap_allocs() == allocations
+    scene.invalidate()
+    let _ = scene.step_with(0.0f32,mut shell,ui.OutlineText {},draw_range)
+    assert !scene.a11y.update.is_empty()
+    assert !sync_marks(scene.a11y,scene.slab.v.decl,mut sliders)
+    scene.invalidate()
+    let _ = scene.step_with(1.0f32,mut shell,ui.OutlineText {},draw_range)
+    assert scene.a11y.update.is_empty()
+    assert sync_marks(scene.a11y,scene.slab.v.decl,mut sliders) && sliders.len() == 0
+}
+
+priv fn draw_loading_range(value: f32, mut v: ui.View<u64>) {
+    v.stack("work",ui.Box.fill()) { mut v =>
+        v.rect("plasma-progress",ui.Box.fixed(80.0,6.0))
+        v.describe_image("Import")
+        v.describe(ui.READ_ONLY,"Working")
+        if value >= 0.0 { v.describe_range(value,0.0,8.0) }
+        v.rect("level",ui.Box.fixed(80.0,6.0))
+        v.describe_image("Meter")
+        v.describe_range(1.0,0.0,2.0)
+    }
+}
+
+test "progress keeps mark-only changes and never promotes unrelated readings" {
+    let scene = ui.Scene.new<u64>(200.0,120.0)
+    let shell = ui.FakeShell {}
+    let ranges = Vec.new<SemanticMark>()
+    for n in [-1.0f32,3.0,3.01,-1.0] {
+        scene.invalidate()
+        let _ = scene.step_with(n,mut shell,ui.OutlineText {},draw_loading_range)
+        let refresh = sync_marks(scene.a11y,scene.slab.v.decl,mut ranges)
+        if n >= 0.0 {
+            assert refresh && ranges.len() == 1
+            assert ranges[0].first == std.f32.to_bits(n)
+        } else { assert ranges.len() == 0 }
+        assert !sync_marks(scene.a11y,scene.slab.v.decl,mut ranges)
+    }
+}
+
+priv fn draw_field_marks(required: bool, mut v: ui.View<u64>) {
+    v.col("form",ui.Box.fill()) { mut v =>
+        v.text_box("label","File",.Fill,.Hug,ui.StyleId.none())
+        let n = v.node_count().to_u32()-1u32
+        ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+            node: n,extra: LABEL_FOR,flags: 0u8,value_at: 0u32,value_len: 0u32,aux0: 8u32
+        })
+        v.field("file","File","studio",ui.FieldSpec {},{ move _ => 1u64 })
+        ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+            node: n+1u32,extra: FIELD_STATE,flags: 0u8,value_at: 0u32,value_len: 0u32,
+            aux0: 99u32,aux2: if required { 1u32 } else { 0u32 }
+        })
+    }
+}
+
+test "the packed field refreshes required state independently of visible text" {
+    let scene = ui.Scene.new<u64>(300.0,120.0)
+    let shell = ui.FakeShell {}
+    let saved = Vec.new<SemanticMark>()
+    for required in [true,false,true] {
+        scene.invalidate()
+        let _ = scene.step_with(required,mut shell,ui.OutlineText {},draw_field_marks)
+        assert sync_marks(scene.a11y,scene.slab.v.decl,mut saved)
+        assert saved.len() == 2 && saved[0].kind == LABEL_FOR && saved[1].kind == FIELD_STATE
+        assert !sync_marks(scene.a11y,scene.slab.v.decl,mut saved)
+    }
+}

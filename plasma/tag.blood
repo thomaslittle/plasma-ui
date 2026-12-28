@@ -1,0 +1,48 @@
+namespace plasma
+
+@derive(Copy)
+pub struct TagSpec {
+    selected: bool = false
+    disabled: bool = false
+}
+
+/// Native selection target for either tag variant.
+pub fn tag_id(root: ui.Id) -> ui.Id { toggle_id(root.child("select")) }
+
+/// Native close target when a nonblank removal name was supplied.
+pub fn tag_remove_id(root: ui.Id) -> ui.Id { button_id(root.child("remove")) }
+
+priv fn tag_box<Msg>(mut v: ui.View<Msg>, p: Palette) -> ui.Box {
+    let seam = p.tokens.space.seam
+    let rail = v.style(ui.Style {
+        bg: .Some(ink(p.outline)), radius: p.tokens.corners.control,
+        pad: ui.Insets.xy(seam,seam)
+    })
+    ui.Box { w: .Hug, style: rail, gap: seam, align: .Center }
+}
+
+priv fn tag_face<Msg>(mut v: ui.View<Msg>, label: str, spec: TagSpec, p: Palette, move select: Msg) {
+    let state = ToggleSpec { pressed: spec.selected, disabled: spec.disabled }
+    toggle(mut v,"select",label,state,p,move select)
+}
+
+/// The caller owns selection. Keep the key and label stable across toggles.
+pub fn tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: TagSpec, p: Palette, move select: Msg) {
+    if std.text.trim_start_view(label).len() == 0 { return }
+    let box = tag_box(mut v,p)
+    let row = v.open_row(key,box)
+    defer v.end(move row)
+    tag_face(mut v,label,spec,p,move select)
+}
+
+/// Two sibling actions. The caller chooses the next focus target on removal.
+pub fn removable_tag<Msg>(mut v: ui.View<Msg>, key: str, label: str, remove_name: str,
+    spec: TagSpec, p: Palette, move select: Msg, move remove: Msg) {
+    if std.text.trim_start_view(label).len() == 0 { return }
+    let box = tag_box(mut v,p)
+    let row = v.open_row(key,box)
+    defer v.end(move row)
+    tag_face(mut v,label,spec,p,move select)
+    let close = Button { kind: .Quiet, disabled: spec.disabled }
+    close.icon(mut v,"remove",remove_name,"×",p,move remove)
+}

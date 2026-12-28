@@ -6,7 +6,7 @@ source scripts/blood-env
 root=$PWD
 src=$(plasma_sdk)
 if [[ ! -e "$src/.git" ]]; then
-    echo 'Set BLOOD_SOURCE to a local Git clone of Blood v0.0.24.' >&2
+    echo "Set BLOOD_SOURCE to a local Git clone of Blood v$BLOOD_TOOLCHAIN." >&2
     exit 1
 fi
 export BLOOD_PKG_OFFICIAL_REPO="$(realpath "$src")"

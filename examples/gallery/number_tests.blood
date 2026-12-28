@@ -1,0 +1,120 @@
+namespace gallery
+
+test "fixed point parsing preserves incomplete drafts and rejects excess precision and overflow" {
+    for comma in [false,true] {
+        let spec = plasma.NumberSpec { minimum: -8000000,maximum: 8000000,places: 2,comma }
+        for ticks in [-8000000i64,-105i64,-1i64,0i64,35i64,100i64,8000000i64] {
+            let text = spec.format(ticks)
+            let .Valid(value) = spec.parse(text) else { assert false; return }
+            assert value == ticks
+        }
+        for draft in ["","+","-",if comma { "3," } else { "3." }] { assert spec.parse(draft) is .Incomplete }
+        assert spec.parse(if comma { "-,5" } else { "-.5" }) is .Valid(-50)
+        assert spec.parse(if comma { "1.1" } else { "1,1" }) is .Invalid
+        assert spec.parse(if comma { "0,005" } else { "0.005" }) is .Invalid
+        for bad in ["1e3"," 2","+2+","abc","∞","--"] { assert spec.parse(bad) is .Invalid }
+        assert spec.parse("9999999999999999999999999999999999999999") is .Outside
+    }
+    for bad in [plasma.NumberSpec { places: 7 },plasma.NumberSpec { step: 0 },plasma.NumberSpec { minimum: 101 },
+        plasma.NumberSpec { maximum: 8000001 },plasma.NumberSpec { step: 65536 }] {
+        assert !bad.valid() && plasma.NumberInput.new(bad,1) is .None
+    }
+}
+
+test "gain preserves committed ticks through invalid edits and clamps off-grid steps" {
+    let .Some(n) = move plasma.NumberInput.new(gain_spec(false),-15) else { assert false; return }
+    assert n.text() == "-1.5" && n.value() == -15
+    n.set_draft("-2.")
+    assert n.decimal_comma(true) && n.text() == "-2,"
+    assert !n.action(.Commit) && !n.action(.Increase) && n.value() == -15
+    assert n.action(.Cancel) && n.text() == "-1,5"
+    n.set_draft("-5,9")
+    assert n.action(.Decrease) && n.value() == -60 && !n.action(.Decrease)
+    for i in 0..12u64 { assert n.action(.Increase) }
+    assert n.text() == "0,0" && !n.action(.Increase)
+    n.set_draft("1,0")
+    assert n.draft() is .Outside && !n.action(.Commit)
+    assert n.key(.Key { key: .Escape }) is .Some(.Cancel)
+    assert n.key(.Key { key: .Up,mods: ui.Mods { ctrl: true } }) is .None
+    assert n.action(.Cancel)
+    n.disable(true)
+    n.set_draft("-1")
+    assert !n.action(.Decrease) && !n.decimal_comma(false) && n.text() == "0,0"
+    assert n.key(.Key { key: .Down }) is .None
+}
+
+test "form tickets reject duplicates, late replies and other owners" {
+    let form = plasma.Form.new()
+    let other = plasma.Form.new()
+    let errors = plasma.FormErrors.new()
+    let cmds = ui.Cmds.new<Msg>()
+    let owner = ui.key("levels")
+    let .Some(first) = form.submit(owner,errors,mut cmds) else { assert false; return }
+    assert form.phase() is .Pending && !form.edit()
+    assert form.submit(owner,errors,mut cmds) is .None
+    let .Some(foreign) = other.submit(ui.key("another"),errors,mut cmds) else { assert false; return }
+    assert !form.finish(foreign,true,ui.Id.none(),mut cmds)
+    form.reset(ui.Id.none(),mut cmds)
+    let .Some(next) = form.submit(owner,errors,mut cmds) else { assert false; return }
+    assert !form.finish(first,true,ui.Id.none(),mut cmds)
+    assert form.finish(next,false,ui.Id.none(),mut cmds) && form.phase() is .Failed
+    assert !form.finish(next,true,ui.Id.none(),mut cmds)
+    errors.check(owner,false)
+    errors.check(ui.key("gain"),false)
+    assert errors.count() == 2
+    assert form.submit(owner,errors,mut cmds) is .None && form.phase() is .Invalid
+    assert form.edit() && form.phase() is .Editing
+}
+
+test "channel form focuses the first invalid control, restores the snapshot and returns to its opener" {
+    let s = State { page: 5 }
+    s.inputs.open()
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    action_step(mut w,s)
+    w.input_with(mut s,.Activate { id: channel_link() },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == channel_name()
+    let gain = body_id(5).child("gain")
+    let up = plasma.button_id(gain.child("more"))
+    let down = plasma.button_id(gain.child("less"))
+    assert w.a11y.speak(gain_id()) == "Gain (dB), text field, -1.5"
+    assert w.a11y.speak(up) == "Increase gain, button"
+    assert w.a11y.speak(down) == "Decrease gain, button"
+    let .Some(index) = w.slab.v.decl.find(gain_id()) else { assert false; return }
+    let seen = false
+    for mark in w.slab.v.decl.marks.view_of() {
+        if mark.node == index && mark.extra == plasma.MARK_NUMBER {
+            assert mark.aux0 == (7999985u32 | (1u32 << 24u32))
+            assert mark.aux1 == (7999940u32 | (5u32 << 24u32)) && mark.aux2 == 8000000u32
+            seen = true
+        }
+    }
+    assert seen
+    s.inputs.channels[0].name.set("")
+    s.inputs.channels[0].gain.set_draft("9")
+    let save = body_id(5).child("submit").child("save")
+    w.input_with(mut s,.Activate { id: save },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == channel_name() && s.inputs.channels[0].form.phase() is .Invalid
+    s.inputs.channels[0].name.set("Mic")
+    w.input_with(mut s,.Activate { id: save },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == gain_id()
+    assert w.control(up) is .None && w.control(down) is .None
+    assert w.a11y.speak(gain_id()) == "Gain (dB), text field, 9"
+    assert s.inputs.channels[0].saved_name == "Studio"
+    s.inputs.channels[0].gain.set_draft("-3")
+    w.input_with(mut s,.Activate { id: save },draw,on)
+    action_step(mut w,s)
+    assert s.inputs.channels[0].form.phase() is .Saved
+    assert s.inputs.channels[0].saved_name == "Mic" && s.inputs.channels[0].saved_gain == -30
+    s.inputs.channels[0].name.set("Other")
+    s.inputs.channels[0].gain.set_draft("0")
+    w.input_with(mut s,.Activate { id: body_id(5).child("submit").child("restore") },draw,on)
+    action_step(mut w,s)
+    assert s.inputs.channels[0].name.value == "Mic" && s.inputs.channels[0].gain.text() == "-3.0"
+    assert w.focused() == channel_name()
+    w.input_with(mut s,.Activate { id: body_id(5).child("channel-head").child("close") },draw,on)
+    action_step(mut w,s)
+    assert w.focused() == channel_link() && s.inputs.channels.len() == 0
+}

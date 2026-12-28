@@ -1,0 +1,128 @@
+namespace gallery.tests
+
+test "toast queue coalesces at capacity and starts each timer on promotion" {
+    let q = plasma.ToastQueue.new()
+    assert q.count() == 0 && q.key() == 0 && q.token() == 0
+    assert q.wakeup() is .Idle && !q.advance(0)
+    assert !q.dismiss(0,0) && !q.push(0,10,0)
+    assert q.push(1,10,100)
+    let first = q.token()
+    assert first != 0 && q.key() == 1
+    assert q.push(2,1,101)
+    assert q.push(3,0,102)
+    assert q.push(4,7,103)
+    assert !q.push(5,100,104)
+    assert q.push(2,5,105)
+    assert q.count() == 4 && q.token() == first
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 110u64 }
+    assert !q.advance(109) && q.advance(500)
+    let second = q.token()
+    assert q.key() == 2 && second != 0 && second != first && q.count() == 3
+    assert !q.dismiss(first,501)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 505u64 }
+    assert !q.advance(504) && q.advance(505)
+    assert q.key() == 3 && q.wakeup() is .Idle
+    assert !q.advance(1000)
+    let third = q.token()
+    assert q.dismiss(third,1001)
+    assert q.key() == 4 && q.count() == 1
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 1008u64 }
+    assert q.advance(1008)
+    assert q.count() == 0 && q.token() == 0 && q.key() == 0 && q.wakeup() is .Idle
+}
+
+test "toast queue refresh and clear invalidate captured actions even for reused keys" {
+    let q = plasma.ToastQueue.new()
+    assert q.push(9,10,0)
+    let old = q.token()
+    assert q.push(9,10,9)
+    let fresh = q.token()
+    assert fresh != 0 && fresh != old && q.count() == 1
+    assert !q.dismiss(old,10) && !q.dismiss(0,10) && !q.advance(10)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 19u64 }
+    assert q.push(9,0,11)
+    assert q.wakeup() is .Idle && !q.dismiss(fresh,12)
+    let sticky = q.token()
+    assert q.push(8,7,13)
+    q.pause(true,14)
+    q.clear()
+    assert q.count() == 0 && q.key() == 0 && q.token() == 0 && q.wakeup() is .Idle
+    assert q.push(9,1,15)
+    assert !q.dismiss(old,15) && !q.dismiss(sticky,15)
+    assert q.advance(16) && q.count() == 0
+}
+
+test "toast queue freezes once across overlapping hover and focus" {
+    let q = plasma.ToastQueue.new()
+    assert q.push(1,20,10)
+    q.pause(true,17)  // hover
+    q.pause(true,25)  // focus joins
+    q.pause(true,40)  // pointer leaves
+    assert q.wakeup() is .Idle && !q.advance(80)
+    q.pause(false,100)
+    q.pause(false,110)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 113u64 }
+    assert !q.advance(112)
+    q.pause(true,113)
+    assert !q.advance(200)
+    q.pause(false,201)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 201u64 }
+    assert q.advance(201)
+}
+
+test "toast queue refresh and dismissal preserve pause across promotion" {
+    let q = plasma.ToastQueue.new()
+    assert q.push(1,10,0)
+    q.pause(true,7)
+    assert q.push(1,12,8)
+    assert q.push(2,30,9)
+    assert q.wakeup() is .Idle
+    q.pause(false,50)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 62u64 }
+    q.pause(true,51)
+    let current = q.token()
+    assert q.dismiss(current,60)
+    assert q.key() == 2 && q.wakeup() is .Idle && !q.advance(200)
+    q.pause(false,300)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 330u64 }
+    assert q.advance(330)
+}
+
+test "toast queue clamps backwards samples and saturates deadlines" {
+    let q = plasma.ToastQueue.new()
+    assert q.push(1,10,100)
+    assert !q.advance(106)
+    q.pause(true,90)
+    q.pause(false,80)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: 110u64 }
+    q.pause(true,107)
+    q.pause(false,std.u64.MAX-1u64)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: std.u64.MAX }
+    assert !q.advance(std.u64.MAX-1u64) && q.advance(std.u64.MAX)
+    assert q.push(2,10,std.u64.MAX-3u64)
+    assert q.wakeup() == ui.Wakeup.At { deadline_ns: std.u64.MAX }
+    assert q.advance(std.u64.MAX)
+}
+
+test "toast queue operations allocate no Blood heap memory" {
+    let blocks = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    let q = plasma.ToastQueue.new()
+    for i in 0..200u64 {
+        assert q.push(1,1,i)
+        assert q.push(2,0,i)
+        assert q.push(3,2,i)
+        assert q.push(4,3,i)
+        assert q.push(4,4,i)
+        assert !q.push(5,5,i)
+        q.pause(true,i)
+        q.pause(false,i)
+        assert q.wakeup() == ui.Wakeup.At { deadline_ns: i+1u64 }
+        assert q.advance(i+1u64)
+        let current = q.token()
+        assert q.dismiss(current,i+1u64)
+        assert q.key() == 3 && q.count() == 2
+        q.clear()
+    }
+    assert std.perf.heap_allocs() == blocks && std.perf.heap_bytes() == bytes
+}

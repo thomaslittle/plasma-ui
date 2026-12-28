@@ -68,6 +68,8 @@ pub struct MenuState {
     priv anchors: [ui.Rect;4] = [ui.Rect.zero(),ui.Rect.zero(),ui.Rect.zero(),ui.Rect.zero()]
     priv fixed: bool = false
     priv due: bool = false
+    priv reveal: bool = false
+    priv leaving: bool = false
     priv typed: str = ""
     priv typed_at: u64 = 0
     priv waiting: u64 = NO_ENTRY
@@ -91,6 +93,8 @@ fn MenuState.forget(mut s: MenuState) {
     s.levels = 1
     s.fixed = false
     s.due = false
+    s.reveal = false
+    s.leaving = false
     s.typed = ""
     s.waiting = NO_ENTRY
     s.serial += 1
@@ -148,6 +152,15 @@ priv fn MenuState.shows(s: MenuState, entries: [MenuEntry], i: u64) -> bool {
     entries[i].depth == 0 || s.path[entries[i].depth-1] == parent_entry(entries,i)
 }
 
+// True when the focused entry or an open submenu's entry is past the end.
+priv fn MenuState.outlives(s: MenuState, entries: [MenuEntry]) -> bool {
+    if s.cursor >= entries.len() { return true }
+    for level in 1..s.levels {
+        if s.path[level-1] >= entries.len() { return true }
+    }
+    false
+}
+
 priv fn Menu.level_key(m: Menu, level: u64) -> str {
     if level == 0 { m.key.clone() } else { "${m.key}-${level}" }
 }
@@ -171,6 +184,7 @@ priv fn Menu.move_to<Msg>(m: Menu, mut s: MenuState, mut cmds: ui.Cmds<Msg>, ent
     s.cursor = i
     s.waiting = NO_ENTRY
     s.due = true
+    s.reveal = true
     cmds.focus(m.item_id(entries,i))
 }
 
@@ -207,6 +221,7 @@ priv fn Menu.show<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds: 
         s.layer = .Some(layer)
         s.cursor = first
         s.due = true
+        s.reveal = true
         s.fixed = open.x >= 0.0
         s.anchors[0] = if s.fixed { ui.Rect.new(open.x,open.y,1.0,1.0) } else { ui.Rect.zero() }
     }
@@ -321,7 +336,11 @@ priv fn Menu.hover<Msg>(m: Menu, mut s: MenuState, mut cmds: ui.Cmds<Msg>, entri
     let keep = has_children(entries,i) && actionable(entries[i])
     if keep { s.expand(entries,i) }
     s.levels = std.num.min<u64>(s.levels,if keep { level+2 } else { level+1 })
-    if actionable(entries[i]) { m.move_to(mut s,mut cmds,entries,i) }
+    if actionable(entries[i]) {
+        m.move_to(mut s,mut cmds,entries,i)
+        // The list must not slide away under a moving pointer.
+        s.reveal = false
+    }
 }
 
 /// Drop the registration before removing the opener or leaving its page.
@@ -332,6 +351,7 @@ pub fn Menu.unmount<Msg>(m: Menu, mut s: MenuState, mut root: RootView, mut cmds
 
 /// Filter before ordinary dispatch. An outside press closes the whole menu.
 /// The pointer's direction keeps a submenu open while moving toward it.
+/// A right press outside still reaches what lies there. It may move the menu.
 pub fn Menu.host<Msg>(m: Menu, mut s: MenuState, root: RootView, scene: ui.Scene<Msg>,
     ev: ui.engine.HostEvent) -> DismissRoute {
     let .Some(layer) = m.live(s,root) else { return .Pass }
@@ -339,6 +359,14 @@ pub fn Menu.host<Msg>(m: Menu, mut s: MenuState, root: RootView, scene: ui.Scene
         s.aiming = s.levels > 1 && scene.rect_of(m.panel(s.levels-1)) is .Some(r) && toward(s.x,s.y,x,y,r)
         s.x = x
         s.y = y
+    }
+    if ev.kind == ui.engine.EV_DOWN && ui.engine.button_from_mods(ev.mods) is .Right &&
+        ev.input(0.0,0.0) is .Some(.Down { x,y }) {
+        s.leaving = true
+        for level in 0..s.levels {
+            if scene.rect_of(m.panel(level)) is .Some(r) && r.contains(x,y) { s.leaving = false }
+        }
+        return .Pass
     }
     let branches = [m.panel(1),m.panel(2),m.panel(3)]
     s.gesture.host(layer,root,scene,ev,branches,if s.fixed { ui.Id.none() } else { m.popup.trigger })
@@ -359,6 +387,19 @@ priv fn toward(x0: f32, y0: f32, x: f32, y: f32, r: ui.Rect) -> bool {
 pub fn Menu.settle<Msg>(m: Menu, mut s: MenuState, root: RootView, mut scene: ui.Scene<Msg>,
     entries: [MenuEntry]) -> Option<MenuEvent> {
     let .Some(layer) = m.live(s,root) else { return .None }
+    if s.leaving {
+        s.leaving = false
+        return .Some(.Dismiss(layer.request(.Outside)))
+    }
+    if s.outlives(entries) {
+        // Entries went away while the menu was open. Focus the first one left.
+        s.levels = 1
+        s.waiting = NO_ENTRY
+        s.cursor = walk(entries,NO_ENTRY,NO_ENTRY,true)
+        if s.cursor == NO_ENTRY { return .Some(.Dismiss(layer.request(.Close))) }
+        s.due = true
+        s.reveal = true
+    }
     let changed = false
     for level in 0..s.levels {
         if level == 0 && s.fixed { continue }
@@ -371,6 +412,7 @@ pub fn Menu.settle<Msg>(m: Menu, mut s: MenuState, root: RootView, mut scene: ui
         let id = m.item_id(entries,s.cursor)
         if scene.rect_of(id) is .None { return .None }
         s.due = false
+        if s.reveal { m.show_entry(mut s,mut scene,entries) }
         return if scene.focused() == id { .None } else { .Some(.Placed) }
     }
     if scene.pressed() == m.popup.trigger { return .None }
@@ -378,6 +420,15 @@ pub fn Menu.settle<Msg>(m: Menu, mut s: MenuState, root: RootView, mut scene: ui
         .Some(request) => .Some(.Dismiss(request))
         .None => .None
     }
+}
+
+// A menu taller than its room scrolls. The first entry brings a heading above
+// it along.
+priv fn Menu.show_entry<Msg>(m: Menu, mut s: MenuState, mut scene: ui.Scene<Msg>, entries: [MenuEntry]) {
+    s.reveal = false
+    let list = m.panel(entries[s.cursor].depth).child("list")
+    if s.cursor == walk(entries,parent_entry(entries,s.cursor),NO_ENTRY,true) { let _ = scroll_view(mut scene,list,ui.Id.none(),-10000.0) }
+    else { let _ = scroll_view(mut scene,list,m.item_id(entries,s.cursor),0.0) }
 }
 
 /// Declare the trigger. The trigger's ID in Menu.new must be this button.
@@ -453,13 +504,14 @@ pub fn Menu.context<Msg>(m: Menu, mut v: ui.View<Msg>, root: RootView, send: |Me
 }
 
 @derive(Copy)
-priv enum Way { Down, Start, End }
+priv enum Way { Down, Up, Start, End }
 
 priv fn chevron<Msg>(mut v: ui.View<Msg>, way: Way, color: u32) {
     v.canvas("chevron",ui.Size { w: 12.0,h: 12.0 }) { mut c,_ =>
         let pen = ui.canvas.StrokeStyle { width: 1.4, ink: ink(color), caps: ui.CAP_ROUND }
         let (a,b,d) = match way {
             .Down => (ui.canvas.Pt.new(2.5,4.5),ui.canvas.Pt.new(6.0,8.0),ui.canvas.Pt.new(9.5,4.5))
+            .Up => (ui.canvas.Pt.new(2.5,8.0),ui.canvas.Pt.new(6.0,4.5),ui.canvas.Pt.new(9.5,8.0))
             .End => (ui.canvas.Pt.new(4.5,2.5),ui.canvas.Pt.new(8.0,6.0),ui.canvas.Pt.new(4.5,9.5))
             .Start => (ui.canvas.Pt.new(7.5,2.5),ui.canvas.Pt.new(4.0,6.0),ui.canvas.Pt.new(7.5,9.5))
         }
@@ -516,11 +568,18 @@ pub fn Menu.render<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, root: RootVi
         let anchor = s.anchors[level]
         if anchor.w <= 0.0 || anchor.h <= 0.0 { break }
         let opener = s.opener(level)
+        // The application removed the entry that opened this level. Settle repairs the state.
+        if opener != NO_ENTRY && opener >= entries.len() { break }
         let shape = m.shape(mut v,entries,opener,p)
         if shape.count == 0 { break }
         // The first row of a submenu lines up with the entry that opened it.
         let lift = p.tokens.space.tight+p.tokens.interaction.stroke
-        let from = if level == 0 { anchor } else { ui.Rect.new(anchor.x,anchor.y-lift,anchor.w,anchor.h+lift) }
+        let edge = p.tokens.space.stack
+        let from = if level == 0 && s.fixed {
+            // A press in the margin a panel keeps free still opens beside it.
+            ui.Rect.new(std.num.clamp<f32>(anchor.x,view.x+edge,std.num.max<f32>(view.x+edge,view.right()-edge-1.0)),
+                std.num.clamp<f32>(anchor.y,view.y+edge,std.num.max<f32>(view.y+edge,view.bottom()-edge-1.0)),1.0,1.0)
+        } else if level == 0 { anchor } else { ui.Rect.new(anchor.x,anchor.y-lift,anchor.w,anchor.h+lift) }
         let place = if level == 0 {
             Placement { edge: m.spec.edge,align: m.spec.align,gap: if s.fixed { 0.0 } else { p.tokens.space.stack },
                 direction,scale: m.spec.scale,inset: ui.Insets.all(p.tokens.space.stack) }
@@ -584,7 +643,7 @@ priv fn Menu.entry<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, entries: [Me
         hover_bg: .Some(if off { ui.Color.clear() } else { ink(p.hover) }),radius: p.tokens.corners.control,
         border_w: p.tokens.interaction.stroke,border: .Some(ui.Color.clear()),pressed_border: .Some(ink(p.focus)) })
     let name = v.style(ui.Style { font: face,color: .Some(ink(fg)) })
-    let quiet = v.style(ui.Style { font: face,color: .Some(ink(p.muted)) })
+    let quiet = v.style(ui.Style { font: face,color: .Some(ink(if off { p.disabled_ink() } else { p.muted })) })
     v.stack_at("entry",i,ui.Box { h: .Fixed(h) }) { mut v =>
         v.button_box("target",entries[i].label,.Fill,.Fill,style,send(.Activate(i)))
         match kind {
@@ -595,6 +654,8 @@ priv fn Menu.entry<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, entries: [Me
         let state = (if off { ui.DISABLED } else { 0u8 }) | (if open { ui.EXPANDED } else { 0u8 })
         let place = "${position} ${words.of} ${shape.count}"
         let said = if kind is .Submenu { words.submenu.clone() } else { entries[i].hint.clone() }
+        // An unchecked switch has no spoken state of its own.
+        if kind is .Check(false) | .Radio(false) { said = if said.len > 0 { "${words.unchecked}, ${said}" } else { words.unchecked.clone() } }
         v.describe(state,if said.len > 0 { "${said}, ${place}" } else { place })
         let typing = s.typed.len > 0
         let typed_at = s.typed_at
@@ -637,7 +698,7 @@ priv fn Menu.entry<Msg>(m: Menu, mut v: ui.View<Msg>, s: MenuState, entries: [Me
             }
             v.text_box("name",entries[i].label,.Fill,.Hug,name)
             if entries[i].hint.len > 0 { v.text("hint",entries[i].hint,quiet) }
-            if kind is .Submenu { chevron(mut v,if rtl { .Start } else { .End },p.muted) }
+            if kind is .Submenu { chevron(mut v,if rtl { .Start } else { .End },if off { p.disabled_ink() } else { p.muted }) }
         }
     }
 }

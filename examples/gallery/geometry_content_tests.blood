@@ -1,0 +1,90 @@
+namespace gallery.tests
+
+test "aspect size uses the limiting axis and rejects invalid geometry" {
+    let bounds = ui.Size { w: 180.0,h: 120.0 }
+    assert plasma.aspect_size(bounds,2.0) is .Some(a) && a.w == 180.0 && a.h == 90.0
+    assert plasma.aspect_size(bounds,0.5) is .Some(b) && b.w == 60.0 && b.h == 120.0
+    assert plasma.aspect_size(bounds,1.5) is .Some(c) && c.w == 180.0 && c.h == 120.0
+    for bad in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+        assert plasma.aspect_size(bounds,bad) is .None
+        assert plasma.aspect_size(ui.Size { w: bad,h: 20.0 },1.0) is .None
+        assert plasma.aspect_size(ui.Size { w: 20.0,h: bad },1.0) is .None
+    }
+    let huge = ui.Size { w: ui.MAX_LAYOUT_F32,h: ui.MAX_LAYOUT_F32 }
+    assert plasma.aspect_size(huge,ui.MAX_LAYOUT_F32) is .Some(d) && d.w == huge.w && d.h == 1.0
+    assert plasma.aspect_size(ui.Size { w: 1.0e31,h: 10.0 },1.0) is .None
+}
+
+priv fn ratio_fixture(bounds: ui.Size, mut v: ui.View<u64>) {
+    v.col("host",ui.Box.fill()) { mut v =>
+        plasma.aspect_ratio(mut v,"frame",bounds,2.0) { mut v =>
+            v.rect("fill",ui.Box.fill())
+            v.button("play","Play",1)
+        }
+    }
+}
+
+test "aspect stack fits changing offers and preserves child semantics" {
+    let w = ui.Scene.new<u64>(240.0,160.0)
+    let sh = ui.FakeShell {}
+    let frame = ui.key("host").child("frame")
+    let play = frame.child("play")
+    for bounds in [ui.Size { w: 200.0,h: 60.0 },ui.Size { w: 160.0,h: 120.0 }] {
+        w.invalidate()
+        let _ = w.step_with(bounds,mut sh,ui.OutlineText {},ratio_fixture)
+        let .Some(r) = w.rect_of(frame) else { assert false; return }
+        assert r.w == 2.0*r.h && r.w <= bounds.w && r.h <= bounds.h
+        assert r.w == bounds.w || r.h == bounds.h
+        assert w.rect_of(frame.child("fill")) == .Some(r)
+        let .Some(ix) = w.slab.v.decl.find(frame) else { assert false; return }
+        assert w.slab.v.decl.style_of(ix.to_u64()).clip_children
+        assert w.a11y.speak(play) == "Play, button" && w.control(play) is .Some(_)
+    }
+    w.invalidate()
+    let _ = w.step_with(ui.Size { w: 100.0,h: 0.0 },mut sh,ui.OutlineText {},ratio_fixture)
+    assert w.rect_of(frame) is .None && w.a11y.node(play) is .None
+}
+
+priv fn separator_fixture(p: plasma.Palette, mut v: ui.View<u64>) {
+    v.col("host",ui.Box.fill()) { mut v =>
+        plasma.separator(mut v,"line",plasma.SeparatorSpec {},p,"Tracks")
+        plasma.separator(mut v,"blank",plasma.SeparatorSpec { length: .Some(42.0) },p," \t")
+        plasma.separator(mut v,"bad",plasma.SeparatorSpec { thickness: std.f32.NAN },p,"Invalid")
+        v.row("row",ui.Box { h: .Fixed(60.0) }) { mut v =>
+            plasma.separator(mut v,"split",plasma.SeparatorSpec { axis: .Vertical,thickness: 2.0 },p,"Channels")
+            plasma.separator(mut v,"tick",plasma.SeparatorSpec { axis: .Vertical,length: .Some(20.0) },p)
+            plasma.separator(mut v,"zero",plasma.SeparatorSpec { length: .Some(0.0) },p)
+        }
+    }
+}
+
+test "separators follow theme and axis and reserve semantics for named lines" {
+    let w = ui.Scene.new<u64>(240.0,120.0)
+    let sh = ui.FakeShell {}
+    let host = ui.key("host")
+    let row = host.child("row")
+    let line = host.child("line")
+    let split = row.child("split")
+    for p in [plasma.Palette {},plasma.Palette.light(),plasma.Palette.contrast()] {
+        w.invalidate()
+        let _ = w.step_with(p,mut sh,ui.OutlineText {},separator_fixture)
+        assert w.rect_of(line) is .Some(a) && a.w == 240.0 && a.h == 1.0
+        assert w.rect_of(split) is .Some(b) && b.w == 2.0 && b.h == 60.0
+        assert w.rect_of(host.child("blank")) is .Some(c) && c.w == 42.0 && c.h == 1.0
+        assert w.rect_of(row.child("tick")) is .Some(d) && d.w == 1.0 && d.h == 20.0
+        assert w.rect_of(host.child("bad")) is .None && w.rect_of(row.child("zero")) is .None
+        assert w.a11y.node(host.child("blank")) is .None && w.a11y.node(row.child("tick")) is .None
+        assert w.a11y.speak(line) == "Tracks, image" && w.a11y.speak(split) == "Channels, image"
+        for id in [line,split] {
+            assert w.control(id) is .None
+            let .Some(ix) = w.slab.v.decl.find(id) else { assert false; return }
+            assert w.slab.v.decl.style_of(ix.to_u64()).bg == .Some(plasma.ink(p.border))
+            let expected = if id == line { plasma.MARK_SEPARATOR_HORIZONTAL } else { plasma.MARK_SEPARATOR_VERTICAL }
+            let found = false
+            for mark in w.slab.v.decl.marks.view_of() {
+                if mark.node == ix && mark.extra == expected { found = true }
+            }
+            assert found
+        }
+    }
+}

@@ -348,3 +348,53 @@ Run `visual/check-modals` for the private paired scene. For the full gallery run
 The scene audit checks named Dialog and AlertDialog nodes, Status, Alert and action availability. Native screen-reader delivery, high DPI and release latency and memory remain unverified. The panel scans agree, but glyphs, intrinsic button widths, focus color on pointer entry and partially clipped shortcut text at the scroll edge differ. Tabs still needs paired Blood captures and native RTL checks.
 
 **Inferred pace** · One missing row gained an implementation and two partials graduated. At those rates the 99 missing rows take 99 more batches to enter coverage. The 138 unfinished rows need at least 69 batches of graduations. These overlap and the slower coverage rate limits completion.
+
+## Batch 10 · Tabs and previews
+
+In `./run-gallery`, filter for Tabs, Tooltip or Hover Card. Each page includes the source of its live example.
+
+* [Tabs](plasma/src/segments.rs) uses Blood’s horizontal automatic selection by default. Pass TabOptions to tab_list to reverse horizontal navigation in RTL, use Up and Down for vertical lists, or move focus independently in manual mode. Space or Enter commits a manual selection. Home and End select the first and last logical entries in automatic mode. Keep the selection and focus handles on the caller. Name the active tab_panel with the same label as the tab. The two nodes still need an explicit accessibility relationship.
+* [Preview](plasma/src/preview.rs) owns the state of one mounted trigger. Forward trigger hover, content hover and focus changes to update. Replace any previous timer with the returned wake and call wake when it fires. Escape dismisses until the pointer and focus leave. Reset on unmount or window deactivation. Use placement with current bounds and mount bridge at the viewport root. Keep previews read-only. Use a popover for interactive children.
+* The [gallery wiring](gallery/src/previews.rs) uses a 450 ms tooltip delay, 300 ms card delay and 180 ms exit grace period. Focus opens immediately. These timings and sizes are provisional. Blood currently has neither control. Rust uses existing Plasma panel, spacing and placement rules until Blood defines the components.
+
+Run `visual/check-previews` for the [paired tabs](screenshots/tabs) and private gallery audit, and `visual/check-modals` for the dialog regression suite. Each script takes the shared lock. The Blood tab fixture uses the same tab_id focus callback as the Blood gallery tests.
+
+**Measured 2026-12-27** · The gallery grew from 37 to 39 pages. The locked offline build passed 88 Rust tests and seven sync tests. All 36 tracked inputs matched. Eight paired horizontal states covered selection and wrapping in dark plus light and contrast snapshots. The first two [underline positions](screenshots/tabs/evidence.txt) matched at 27 and 93 px. Accounts began at 157 px in Blood and 160 px in Rust. The instrumented fixture recorded 34 allocations on subsequent renders. All 29 modal pairs passed. Applying Blood's focus padding removed the clipped line in the [bottom-row comparison](screenshots/modals/back.png).
+
+The [private gallery audit](screenshots/previews/evidence.txt) exercised pointer delay, crossing, Escape, Shift+Tab entry, a single tab-list stop, vertical wrap and manual activation. The scene exposed a [description](screenshots/previews/shown.json), [named group](screenshots/previews/card-inside.json) and [selected tab and panel](screenshots/previews/activated.json). Four one-second idle samples each recorded zero redraws and 0.00–0.01 CPU seconds in the debug build. Native reader delivery, scaled display placement, diagonal pointer travel under collision, release performance and exact glyph rasterization remain unverified.
+
+**Inferred pace** · One missing capability entered partial. At this rate 98 more batches would cover the remaining missing items. With zero graduations this batch there is no finite projection for full completion.
+
+## Batch 11 · Component gallery
+
+The new controls use Blood’s palettes, spacing, typography and existing controls. All ten remain provisional until the Blood components have native reference states. Run `./run-gallery` and filter by name. Each example includes the code for its pair of components and their retained state.
+
+| Pages | Public API and interaction |
+| --- | --- |
+| Badge and Tag | [Markers](plasma/src/markers.rs) keep the full count in the accessible status even when the visible count overflows. A tag can be plain, selectable, removable or disabled. Handle selection and removal separately and move focus before removing the focused action. |
+| Kbd and Button Group | [Keys](plasma/src/keys.rs) formats shortcuts for Linux, Windows and macOS. The host supplies the binding. Retain a handle for each button. Arrow keys, Home and End move focus. Activation is separate from movement. |
+| Group Box and Description List | [Details](plasma/src/details.rs) names related controls and renders ordered term and value pairs. Narrow the example to exercise wrapping. |
+| Collapsible and Accordion | [Disclosure](plasma/src/disclosure.rs) uses caller-owned expanded state and lazy bodies. Use stable, distinct section IDs. Up, Down, Home and End move between enabled headers. Enter and Space activate a header. |
+| Progress and Aspect Ratio | [Meters](plasma/src/meters.rs) clamps measured values and displays a static centered mark when the total is unknown. A validated aspect ratio uses the available width to determine height and clips overflowing children. |
+
+Run `visual/check-components` to capture the private gallery, inspect the accessibility tree and restore the ordinary build. The audit uses the shared lock.
+
+**Measured 2026-12-27** · The gallery grew from 39 to 49 pages. The combined workspace passed 100 Rust tests and seven sync tests. [36 native captures and scene extracts](screenshots/components) cover the ten pages in dark, changed and light states plus six additional interactions. Xvfb provided a 1060 × 800 display and the client rendered at 1058 × 800. The frame measured 256 × 144 and 256 × 256. The accordion skipped a disabled header. The badge exposed 100 while showing 99+. Removing Audio retired its action, and the progress indicator omitted its numeric value for an unknown total. Scaled displays, native readers, full contrast and density sweeps and release performance remain open.
+
+**Inferred pace** · At ten new partials per batch, nine more batches would cover 88 missing items. With zero graduations, this rate does not project a completion date.
+
+## Batch 12 · Hover surfaces and panels
+
+Blood’s [surface examples](../examples/gallery/surfaces.blood) define the appearance and state transitions. Run `./run-gallery` and type a page name in the filter. Each page includes its live demo and source. All state belongs to the host. Keep a separate controller per mounted surface.
+
+* **Tooltip** uses [Preview](plasma/src/preview.rs) with `PreviewKind::Tooltip`. Give the trigger its accessible description even while hidden. Keyboard focus shows the tip immediately. Pointer hover waits 500 ms. Escape and activation dismiss until hover and focus clear. The visual hint has no separate focus stop or repeated announcement.
+* **Hover Card** uses the same controller with `PreviewKind::HoverCard`. Open after 300 ms of hover or on focus. Activate Studio to enter the Pin workspace action. Escape returns focus. Pass pointer motion through the overlap corridor for up to 500 ms and allow 180 ms to close outside it. Keep the returned timer, replace it on input, and check root ownership before calling `wake`. See [event routing](gallery/src/previews.rs).
+* **Sheet** uses [Sheet::new](plasma/src/sheet.rs) with Above, Below, Start or End, a requested extent, host direction and dismissal flags. Supply stable handles for the opener, close action, body controls and focus trap. The header stays fixed. The [example](gallery/src/sheet.rs) scrolls the focused control into view, wraps Tab and Shift+Tab, and restores the opener on Escape or an allowed outside press.
+* **Drawer** uses [DrawerSpec and Drawer](plasma/src/drawer.rs) to constrain snap points to the viewport and track a single pointer. The [Activity example](gallery/src/drawer.rs) owns the modal presentation. Drag the handle, tap to cycle or use arrows, Home and End. Cancel a drag before dismissing. The library still needs a reusable mount for the whole panel.
+* **Item** and **Empty** use [content primitives](plasma/src/content.rs) with optional media, detail and separate actions. Select a profile or create and remove one. **Spinner** and **Skeleton** use [loading primitives](plasma/src/loading.rs) with one accessible status per operation. Change Loading and Reduce motion independently. These four pages use shared tokens while awaiting Blood fixtures.
+
+Run `visual/check-surfaces` for private Xvfb captures under the shared lock. It restores the normal gallery build on exit. [Paired captures](visual/surfaces.py) use regular dark and compact light for the four Blood surfaces. The four provisional pages use regular density in both themes. [Compact](visual/surface_keys.py) uses high contrast. The [dark](screenshots/surfaces/paired-dark.png) and [light](screenshots/surfaces/paired-light.png) comparisons use unscaled crops of Blood’s saved wide references on the left and fresh Rust captures on the right. The viewports differ, so the drawer handle label centers at different horizontal positions. Text metrics and rasterization differ. These are visual checks of individual panels.
+
+**Measured 2026-12-27** · The gallery grew from 49 to 55 pages. [Combined results](screenshots/surfaces/evidence.txt) cover 116 Rust tests, seven sync tests and isolated native runs. One dark debug sample per open surface recorded 12 allocator calls for Tooltip, 23 for Hover Card, 64 for Sheet and 38 for Drawer. The global counter surrounded the overlay construction path after page content creation. It includes audit overhead and possible concurrent allocations. All four samples had zero additional gallery draws over one second each. Screen-reader output, release performance, scaled windows and exact text rendering remain unverified.
+
+Rust moved from 15 complete, 50 partial, 88 missing to 18 complete, 53 partial, 82 missing. **Inferred** · At six newly covered rows and three completions per batch, first coverage would take 14 more batches and completion would take 45 more batches. These estimates overlap and assume constant throughput. Strict sync remains open for the pending notification route, Toast, Toast Queue, Button, Button Group and Toggle Group.

@@ -1,0 +1,42 @@
+namespace gallery
+
+// Dispatch real application messages, apply focus commands and commit the
+// scene offscreen. This excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..3u64 {
+            let s = State { page: 5 }
+            s.inputs.open()
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let event: InputsEvent = match variant {
+                    0 => .ReadOnly
+                    1 => .Disable
+                    _ => if i%2 == 0 { .Grow } else { .Shrink }
+                }
+                ui.dispatch_with(mut w,mut s,.Inputs(move event),draw,on)
+                if w.step_with(s,mut sh,ui.OutlineText {},draw) is .Idle { return 2 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let path = match variant { 0 => "readonly", 1 => "disable", _ => "resize" }
+            std.sys.Stdio.eprintln("path=${path} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+            if !s.inputs.active || s.inputs.disabled || s.inputs.name.read_only || s.inputs.rows != 2 { return 3 }
+            if calls != 0 || size != 0 { return 1 }
+        }
+    }
+    0
+}

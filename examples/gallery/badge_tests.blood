@@ -1,0 +1,135 @@
+namespace gallery.tests
+
+@derive(Copy)
+struct BadgeFixture {
+    count: u64 = 0
+    limit: u64 = 99
+    compact: bool = false
+    tone: plasma.Tone = .Success
+    last: u64 = 0
+}
+
+priv fn badge_view(s: BadgeFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    v.row("markers",ui.Box { gap: 6.0,align: .Center }) { mut v =>
+        v.button("first","Inbox",1)
+        plasma.badge(mut v,"status","Synced",s.tone,p)
+        plasma.count_badge(mut v,"total","Unread",s.count,s.limit,p)
+        plasma.badge(mut v,"missing","",.Error,p)
+        plasma.badge(mut v," ","Invalid",.Warning,p)
+        plasma.count_badge(mut v,"blank","  ",1,9,p)
+        plasma.count_badge(mut v,"bad","Line\nbreak",1,9,p)
+        plasma.count_badge(mut v,"","Invalid",1,9,p)
+        v.button("next","Read",2)
+    }
+}
+
+priv fn badge_update(mut s: BadgeFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.last = msg
+    move cmds
+}
+
+priv fn badge_paint(w: ui.Scene<u64>, id: ui.Id, expected: str) -> bool {
+    let .Some(node) = w.slab.v.decl.find(id) else { return false }
+    let i = node.to_u64()
+    if w.slab.v.decl.text_len[i].to_u64() != expected.len { return false }
+    let at = w.slab.v.decl.text_at[i].to_u64()
+    for j in 0..expected.len {
+        if w.slab.v.decl.bytes[at+j] != expected.byte(j) { return false }
+    }
+    true
+}
+
+test "badge names stay complete while the painted count is capped" {
+    let s = BadgeFixture {}
+    let w = ui.Scene.new<u64>(520.0,72.0)
+    let sh = ui.FakeShell {}
+    let row = ui.key("markers")
+    let total = row.child("total")
+    let label = total.child("label")
+    let face = total.child("face")
+    let digits = face.child("count")
+    let capped = 0.0f32
+    for count in [0u64,99u64,100u64,std.u64.MAX] {
+        s.count = count
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+        let .Some(node) = w.a11y.node(label) else { assert false; return }
+        assert node.role is .Label && node.value_len == 0 && node.flags == 0
+        assert w.a11y.node(face) is .None && w.a11y.node(digits) is .None
+        assert w.control(total) is .None && w.control(label) is .None
+        let .Some(r) = w.rect_of(total) else { assert false; return }
+        let .Some(name) = w.rect_of(label) else { assert false; return }
+        assert name.w == 1.0 && name.h == 1.0 && name.x == r.x && name.y == r.y
+        assert r.w > name.w && r.h > name.h && w.rect_of(face) == .Some(r)
+        if count == 0 {
+            assert badge_paint(w,digits,"0") && w.a11y.speak(label) == "Unread: 0, text"
+        } else if count == 99 {
+            assert badge_paint(w,digits,"99") && w.a11y.speak(label) == "Unread: 99, text"
+        } else if count == 100 {
+            assert badge_paint(w,digits,"99+") && w.a11y.speak(label) == "Unread: 100, text"
+            capped = r.w
+        } else {
+            assert badge_paint(w,digits,"99+") && r.w == capped
+            assert w.a11y.speak(label) == "Unread: 18446744073709551615, text"
+        }
+    }
+    s.limit = std.u64.MAX
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+    assert badge_paint(w,digits,"18446744073709551615")
+    s.limit = 0
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+    assert badge_paint(w,digits,"0+") && w.a11y.speak(label) == "Unread: 18446744073709551615, text"
+}
+
+test "badges skip invalid inputs and preserve neighboring controls in both densities" {
+    let s = BadgeFixture { count: 10,limit: 9 }
+    let w = ui.Scene.new<u64>(360.0,64.0)
+    let sh = ui.FakeShell {}
+    let row = ui.key("markers")
+    let status = row.child("status")
+    let total = row.child("total")
+    let label = status.child("label")
+    for tone in [plasma.Tone.Success,plasma.Tone.Info,plasma.Tone.Warning,plasma.Tone.Error] {
+        s.tone = tone
+        s.compact = !s.compact
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+        for invalid in ["missing"," ","blank","bad",""] {
+            assert w.rect_of(row.child(invalid)) is .None
+        }
+        assert badge_paint(w,label,"Synced") && w.a11y.speak(label) == "Synced, text"
+        assert w.control(status) is .None && w.control(label) is .None
+        assert badge_paint(w,total.child("face").child("count"),"9+")
+        let .Some(a) = w.rect_of(row.child("first")) else { assert false; return }
+        let .Some(b) = w.rect_of(status) else { assert false; return }
+        let .Some(c) = w.rect_of(total) else { assert false; return }
+        let .Some(d) = w.rect_of(row.child("next")) else { assert false; return }
+        assert a.right() < b.x && b.right() < c.x && c.right() < d.x && d.right() <= 360.0
+        w.input_with(mut s,.Key { key: .Tab },badge_view,badge_update)
+        assert w.focused() == row.child("first")
+        w.input_with(mut s,.Key { key: .Tab },badge_view,badge_update)
+        assert w.focused() == row.child("next")
+    }
+}
+
+test "warm badge updates reuse frame storage across the count limit" {
+    let s = BadgeFixture {}
+    let w = ui.Scene.new<u64>(360.0,64.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        s.count = std.u64.MAX
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+    }
+    let before = std.perf.heap_allocs()
+    for i in 0..128u64 {
+        s.count = i
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},badge_view)
+    }
+    assert std.perf.heap_allocs() == before
+    assert w.a11y.speak(ui.key("markers").child("total").child("label")) == "Unread: 127, text"
+}

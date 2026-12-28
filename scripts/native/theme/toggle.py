@@ -24,7 +24,7 @@ def verify(h, baseline=None, *, theme=None):
             h.drain(.6)
             voice = node(h, root, 'Mute voice', role)
             assert not node(h, root, 'Mute monitor', role).get_state_set().contains(Atspi.StateType.ENABLED)
-            h.control(*target(h, root, 'Voice', Atspi.Role.PUSH_BUTTON))
+            h.control(*target(h, root, 'Voice', Atspi.Role.PUSH_BUTTON if baseline else Atspi.Role.SLIDER))
             h.drain(.65)
             if theme:
                 h.expect(h.dark if theme == 'dark' else h.light)

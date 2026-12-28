@@ -5,6 +5,12 @@ cd "$(dirname "$0")/../../.."
 # Keep each layer and toggle idle measurement on a fresh registry. When two
 # launches shared the same bus we saw intermittent AT-SPI dispatch
 # allocations during the second launch, with no presentation.
+if [[ ${1:-} == --number || ${1:-} == --inputs || ${1:-} == --loading || ${1:-} == --content ]]; then
+    for theme in dark light contrast; do
+        scripts/native/theme/check "$1-$theme"
+    done
+    exit 0
+fi
 if [[ ${1:-} == --portal || ${1:-} == --toggle || ${1:-} == --layer || ${1:-} == --stack || ${1:-} == --placement || ${1:-} == --popup || ${1:-} == --popover || ${1:-} == --dialog || ${1:-} == --alert ]]; then
     mode=$1
     shift
@@ -25,7 +31,7 @@ inc="$PWD/build/wgpu-native/include"
 if [[ ! -e $inc/webgpu/webgpu.h ]]; then inc="$HOME/git/blood-lab/tools/wgpu-native/include"; fi
 clang -O2 -Wall -Wextra -Werror scripts/native/idle/control.c -o "$tmp/control" -lX11 -lXtst
 flags=()
-if [[ ${1:-} == --motion-present || ${1:-} == --root || ${1:-} == --slot || ${1:-} == --portal-* || ${1:-} == --toggle-* || ${1:-} == --placement-* || ${1:-} == --popup-* || ${1:-} == --popover-* || ${1:-} == --dialog-* || ${1:-} == --alert-* || ${1:-} == --stack-dark || ${1:-} == --stack-light || ${1:-} == --layer-dark || ${1:-} == --layer-light || ${1:-} == --contracts || ${1:-} == --resize-cost ]]; then flags+=(-DPLASMA_PRESENT_CPU); fi
+if [[ ${1:-} == --motion-present || ${1:-} == --root || ${1:-} == --slot || ${1:-} == --portal-* || ${1:-} == --number-dark || ${1:-} == --inputs-dark || ${1:-} == --number-light || ${1:-} == --inputs-light || ${1:-} == --number-contrast || ${1:-} == --inputs-contrast || ${1:-} == --loading-dark || ${1:-} == --loading-light || ${1:-} == --loading-contrast || ${1:-} == --content-dark || ${1:-} == --content-light || ${1:-} == --content-contrast || ${1:-} == --labels || ${1:-} == --media || ${1:-} == --choices || ${1:-} == --actions || ${1:-} == --toasts || ${1:-} == --surfaces || ${1:-} == --slider-cost || ${1:-} == --toggle-* || ${1:-} == --placement-* || ${1:-} == --popup-* || ${1:-} == --popover-* || ${1:-} == --dialog-* || ${1:-} == --alert-* || ${1:-} == --stack-dark || ${1:-} == --stack-light || ${1:-} == --layer-dark || ${1:-} == --layer-light || ${1:-} == --contracts || ${1:-} == --resize-cost ]]; then flags+=(-DPLASMA_PRESENT_CPU); fi
 clang -Wall -Wextra -Werror -O2 -DPLASMA_ATSPI_HEAP "${flags[@]}" -fPIC -shared -I"$inc" scripts/native/idle/count.c -ldl -pthread -o "$tmp/count.so"
 env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" XDG_RUNTIME_DIR="$tmp" \
     XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" \

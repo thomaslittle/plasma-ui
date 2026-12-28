@@ -1,0 +1,122 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ChoiceEvent {
+    Show, Back, Monitor, Record, All, Voice, Music, Mirror, Output(plasma.NavEvent)
+}
+
+@derive(Copy)
+pub struct ChoiceDemo {
+    active: bool = false
+    monitor: bool = true
+    record: bool = false
+    voice: bool = true
+    music: bool = false
+    rtl: bool = false
+    mono: bool = false
+}
+
+fn choices_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("choices")
+}
+
+fn output_group(d: ChoiceDemo) -> plasma.KeyGroup {
+    let root = body_id(2)
+    plasma.KeyGroup { before: root.child("format").child("mirror"),after: root.child("footer").child("done"),rtl: d.rtl }
+}
+
+priv fn formats() -> [plasma.RadioItem;3] {
+    [plasma.RadioItem { key: "stereo",label: "Stereo" },plasma.RadioItem { key: "surround",label: "5.1",disabled: true },
+        plasma.RadioItem { key: "mono",label: "Mono" }]
+}
+
+fn output_order() -> [plasma.FocusTarget;3] {
+    let root = body_id(2).child("output")
+    [plasma.FocusTarget { id: plasma.radio_group_id(root,"stereo") },
+        plasma.FocusTarget { id: plasma.radio_group_id(root,"surround"),disabled: true },
+        plasma.FocusTarget { id: plasma.radio_group_id(root,"mono") }]
+}
+
+priv fn output_id(d: ChoiceDemo) -> ui.Id {
+    plasma.radio_group_id(body_id(2).child("output"),if d.mono { "mono" } else { "stereo" })
+}
+
+priv fn inputs(d: ChoiceDemo) -> [plasma.CheckItem;2] {
+    [plasma.CheckItem { checked: d.voice },plasma.CheckItem { checked: d.music }]
+}
+
+fn ChoiceDemo.handle(mut d: ChoiceDemo, event: ChoiceEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(plasma.switch_id(body_id(2).child("mix").child("monitor")))
+        }
+        return
+    }
+    match event {
+        .Show => ()
+        .Back => { d = ChoiceDemo {}; cmds.focus(choices_link()) }
+        .Monitor => d.monitor = !d.monitor
+        .Record => d.record = !d.record
+        .All => {
+            let prior = inputs(d)
+            d.voice = plasma.check_all(prior,0)
+            d.music = plasma.check_all(prior,1)
+        }
+        .Voice => d.voice = !d.voice
+        .Music => d.music = !d.music
+        .Mirror => d.rtl = !d.rtl
+        .Output(nav) => {
+            let order = output_order()
+            if plasma.radio_handle(mut cmds,output_group(d),order,output_id(d),nav) is .Some(id) {
+                d.mono = id == order[2].id
+            }
+        }
+    }
+}
+
+priv fn format_event(nav: plasma.NavEvent) -> Msg { .Choices(.Output(nav)) }
+
+fn choices_example(d: ChoiceDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let accent = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let g = output_group(d)
+    let row = if p.density is .Compact { 40.0f32 } else { 48.0f32 }
+    v.row("heading",ui.Box { h: .Fixed(26.0),align: .Center }) { mut v =>
+        v.text("label","MIX BUS",accent)
+        v.describe_heading()
+        v.space()
+        v.text("state",if d.record { "Recording" } else { "Standby" },note)
+    }
+    v.row("mix",ui.Box { h: .Fixed(row),align: .Center }) { mut v =>
+        let live = plasma.Switch { checked: d.monitor,disabled: false,size: .Large,rtl: d.rtl }
+        live.render(mut v,"monitor","Monitor",p,.Choices(.Monitor))
+        v.space()
+        let sync = plasma.Switch { checked: false,disabled: true,size: .Small,placement: .After,rtl: d.rtl }
+        sync.render(mut v,"sync","Sync",p,.Unavailable)
+        v.space()
+        let record = plasma.Switch { checked: d.record,disabled: false,placement: .Before,rtl: d.rtl }
+        record.render(mut v,"record","Record",p,.Choices(.Record))
+    }
+    plasma.rule(mut v,"top",p)
+    plasma.checkbox_with(mut v,"all","All inputs",plasma.CheckboxSpec { state: plasma.check_summary(inputs(d)) },p,.Choices(.All))
+    v.row("inputs",ui.Box { pad: ui.Insets { left: 16.0 } }) { mut v =>
+        plasma.checkbox(mut v,"voice","Voice",d.voice,p,.Choices(.Voice))
+        plasma.checkbox(mut v,"music","Music",d.music,p,.Choices(.Music))
+    }
+    plasma.rule(mut v,"middle",p)
+    v.row("format",ui.Box { h: .Fixed(row),align: .Center,gap: p.metrics().gap }) { mut v =>
+        v.text("label","OUTPUT",accent)
+        plasma.radio(mut v,"device","Local",plasma.RadioSpec { checked: true,disabled: true },p,.Unavailable)
+        v.space()
+        plasma.button(mut v,"mirror",if d.rtl { "Use LTR" } else { "Use RTL" },.Quiet,p,.Choices(.Mirror))
+        plasma.group_entry(mut v,g,format_event)
+    }
+    plasma.radio_group(mut v,"output","Channel layout",formats(),output_id(d),g,p,format_event)
+    v.row("footer",ui.Box { h: .Fixed(row+8.0),align: .Center }) { mut v =>
+        v.text("status",if d.mono { "1 channel" } else { "2 channels" },note)
+        v.space()
+        plasma.button(mut v,"done","Done",.Primary,p,.Choices(.Back))
+        plasma.group_entry(mut v,g,format_event)
+    }
+}

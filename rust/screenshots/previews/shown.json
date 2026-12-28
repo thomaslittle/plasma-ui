@@ -1,0 +1,11 @@
+[
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Save",
+    "description": "Save a local copy of the mix."
+  }
+]

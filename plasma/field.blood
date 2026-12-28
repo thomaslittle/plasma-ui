@@ -1,0 +1,64 @@
+namespace plasma
+
+/// Private adapter hint. The note ID uses two words, leaving a bitset
+/// for required, invalid and multiline. The target remains a Blood editor.
+pub const MARK_FIELD_STATE: u8 = 244u8
+
+priv fn editor_state<Msg>(mut v: ui.View<Msg>, note: ui.Id, required: bool, invalid: bool, multiline: bool) {
+    let flags = (if required { 1u32 } else { 0u32 }) | (if invalid { 2u32 } else { 0u32 }) |
+        (if multiline { 4u32 } else { 0u32 })
+    if flags == 0 && note.is_none() { return }
+    ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+        node: (v.decl.len()-1).to_u32(),extra: MARK_FIELD_STATE,flags: 0u8,value_at: 0u32,value_len: 0u32,
+        aux0: (note.bits & 0xffffffffu64).to_u32(),aux1: (note.bits >> 32u64).to_u32(),aux2: flags
+    })
+}
+
+/// A named editor with an independently addressable help or validation label.
+/// Keep the caller's key through validation, density and state changes.
+pub struct Field {
+    label: str
+    editor_key: str = "input"
+    required: bool = false
+    required_text: str = "Required"
+    note: FieldNote = .None
+    spec: InputSpec = InputSpec {}
+}
+
+pub fn Field.id(f: Field, root: ui.Id) -> ui.Id { root.child(f.editor_key) }
+
+@inline
+pub fn Field.render<Msg>(f: Field, mut v: ui.View<Msg>, key: str, editor: ui.TextField, p: Palette,
+    send: |move ui.FieldChange| -> Msg, words: Labels = Labels {}) {
+    if key.len == 0 || f.label.trim_view().len() == 0 || f.editor_key.len == 0 { return }
+    let id = v.scope_id().child(key)
+    let spec = f.spec
+    let m = p.metrics()
+    let shell = v.open_col(key,ui.Box { w: spec.width,gap: m.stack })
+    defer v.end(move shell)
+    let target = f.id(id)
+    let heading_key = if f.editor_key == "field-heading" { "field-heading-alt" } else { "field-heading" }
+    let note_key = if f.editor_key == "field-note" { "field-note-alt" } else { "field-note" }
+    v.row(heading_key,ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        label(mut v,"label",f.label,target,p,spec.disabled)
+        if f.required || spec.required { typography(mut v,"required",f.required_text,.Caption,p,.Hug) }
+    }
+    spec.width = .Fill
+    match f.note {
+        .Help(text) => if text.len > 0 { spec.description = id.child(note_key) }
+        .Error(text) => if text.len > 0 { spec.invalid = true; spec.description = id.child(note_key) }
+        .None => ()
+    }
+    spec.required = f.required || spec.required
+    input(mut v,f.editor_key,f.label,editor,spec,p,send)
+    match f.note {
+        .Help(text) => if text.len > 0 { typography(mut v,note_key,text,.Caption,p) }
+        .Error(text) => if text.len > 0 {
+            let style = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.error)
+            v.text_box(note_key,words.error_prefix,.Fill,.Hug,style)
+            std.buf.push_str(mut v.decl.bytes.items,text)
+            v.decl.text_len[v.decl.len()-1] += text.len.to_u32()
+        }
+        .None => ()
+    }
+}

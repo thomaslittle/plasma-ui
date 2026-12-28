@@ -1,0 +1,33 @@
+namespace plasma
+
+priv fn open_card<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette) -> ui.Group {
+    let m = p.metrics()
+    let style = card_style(mut v,p)
+    let root = v.open_col(key,ui.Box { w: .Fill, gap: m.gap, pad: ui.Insets.all(m.inset), style })
+    v.describe(0u8,title)
+    typography(mut v,"title",title,.Heading,p)
+    move root
+}
+
+/// The body owns its own key scope. Omitting actions adds no footer or gap.
+@inline
+pub fn card<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    body: |mut ui.View<Msg>| -> ()) {
+    if key.len == 0 || std.text.trim_start_view(title).len() == 0 { return }
+    let root = open_card(mut v,key,title,p)
+    defer v.end(move root)
+    v.col("body",ui.Box { gap: p.metrics().stack },body)
+}
+
+/// Actions follow the body in reading and Tab order. Stack by default so
+/// callers can use full-width controls or supply a row where space permits.
+@inline
+pub fn card_with_actions<Msg>(mut v: ui.View<Msg>, key: str, title: str, p: Palette,
+    body: |mut ui.View<Msg>| -> (), actions: |mut ui.View<Msg>| -> ()) {
+    if key.len == 0 || std.text.trim_start_view(title).len() == 0 { return }
+    let root = open_card(mut v,key,title,p)
+    defer v.end(move root)
+    let section = ui.Box { gap: p.metrics().stack }
+    v.col("body",section,body)
+    v.col("actions",section,actions)
+}

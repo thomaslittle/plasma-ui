@@ -32,7 +32,7 @@ pub fn Labels.toggle<Msg>(words: Labels, mut v: ui.View<Msg>, key: str, label: s
     let text = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,fg)
     v.stack(key,ui.Box { w: spec.width, min_w: if spec.width is .Hug { MIN_TARGET } else { 0.0 }, h: .Fixed(m.control) }) { mut v =>
         v.button_box("control",if name.len > 0 { name } else { label },.Fill,.Fill,action,move msg)
-        // Blood 0.0.24 has CHECKED but no PRESSED flag. Keep a button role
+        // Blood 0.0.25 has CHECKED but no PRESSED flag. Keep a button role
         // and expose both states even in clients that omit a false bit.
         let state = if spec.pressed { ui.CHECKED } else { 0u8 }
         v.describe(if spec.disabled { state | ui.DISABLED } else { state },if spec.pressed { "" } else { words.unchecked.clone() })

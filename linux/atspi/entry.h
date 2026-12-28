@@ -118,3 +118,68 @@ static void entry_update(PlasmaEntry *e, gchar *next, bool notify) {
         g_free(part);
     }
 }
+
+// A spin button retains the editable draft as AtkText. AtkValue exposes the
+// last committed number while the draft is incomplete or out of range.
+typedef struct {
+    PlasmaEntry parent;
+    double current, minimum, maximum, increment;
+    gchar formatted[32];
+} PlasmaSpin;
+typedef PlasmaEntryClass PlasmaSpinClass;
+static void spin_iface(AtkValueIface *iface);
+G_DEFINE_TYPE_WITH_CODE(PlasmaSpin, plasma_spin, plasma_entry_get_type(),
+                        G_IMPLEMENT_INTERFACE(ATK_TYPE_VALUE, spin_iface))
+static void plasma_spin_class_init(PlasmaSpinClass *cls) { (void)cls; }
+static void plasma_spin_init(PlasmaSpin *spin) { (void)spin; }
+
+static void spin_value(AtkValue *obj, gdouble *number, gchar **text) {
+    PlasmaSpin *spin = (PlasmaSpin *)obj;
+    bool live = spin->parent.parent.host != 0;
+    if (number) *number = live ? spin->current : 0;
+    if (text) *text = live ? g_strdup(spin->formatted) : NULL;
+}
+
+static AtkRange *spin_range(AtkValue *obj) {
+    PlasmaSpin *spin = (PlasmaSpin *)obj;
+    if (!spin->parent.parent.host) return NULL;
+    return atk_range_new(spin->minimum, spin->maximum, NULL);
+}
+
+static gdouble spin_step(AtkValue *obj) {
+    PlasmaSpin *spin = (PlasmaSpin *)obj;
+    return spin->parent.parent.host ? spin->increment : 0;
+}
+
+static void spin_iface(AtkValueIface *iface) {
+    iface->get_value_and_text = spin_value;
+    iface->get_range = spin_range;
+    iface->get_increment = spin_step;
+}
+
+static void spin_update(PlasmaSpin *spin, const UiA11yNode *n) {
+    // Match NumberInput.render's three biased 24-bit tick counts.
+    unsigned flags = n->pos_in_set >> 24, precision = flags & 7;
+    unsigned step = (n->set_size >> 24) | ((n->pad >> 24) << 8);
+    double scale = 1;
+    for (unsigned i=0; i<precision; ++i) scale *= 10;
+    double current = ((int)(n->pos_in_set & 0xffffff) - 8000000) / scale;
+    double minimum = ((int)(n->set_size & 0xffffff) - 8000000) / scale;
+    double maximum = ((int)(n->pad & 0xffffff) - 8000000) / scale;
+    gchar fmt[8], text[32];
+    g_snprintf(fmt, sizeof(fmt), "%%.%uf", precision);
+    g_ascii_formatd(text, sizeof(text), fmt, current);
+    gchar *point = strchr(text, '.');
+    if (point && (flags & 16)) *point = ',';
+    if (spin->current == current && spin->minimum == minimum && spin->maximum == maximum &&
+        spin->increment == step/scale && !strcmp(text, spin->formatted)) return;
+    spin->current = current;
+    spin->minimum = minimum;
+    spin->maximum = maximum;
+    spin->increment = step/scale;
+    g_strlcpy(spin->formatted, text, sizeof(spin->formatted));
+    if (atk_object_get_parent(ATK_OBJECT(spin))) {
+        g_signal_emit_by_name(spin, "value-changed", current, text);
+        g_object_notify(G_OBJECT(spin), "accessible-value");
+    }
+}

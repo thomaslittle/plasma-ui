@@ -1,0 +1,50 @@
+namespace plasma
+
+/// One in-flow notification. The application owns visibility and announcements.
+pub struct Toast {
+    title: str
+    detail: str = ""
+    tone: Tone = .Info
+    action: str = ""
+    dismiss: str = "Dismiss"
+    disabled: bool = false
+}
+
+/// Suggested priority for the host after committing a notification.
+pub fn Toast.priority(t: Toast) -> AnnouncementKind {
+    if t.tone is .Error { .Validation } else { .Status }
+}
+
+/// Pass the toast root ID. An empty action has no target.
+pub fn toast_action_id(id: ui.Id) -> ui.Id { id.child("actions").child("action") }
+
+pub fn toast_dismiss_id(id: ui.Id) -> ui.Id { id.child("actions").child("dismiss") }
+
+pub fn Toast.render<Msg>(t: Toast, mut v: ui.View<Msg>, key: str, p: Palette,
+    move action: Msg, move dismiss: Msg) {
+    let m = p.metrics()
+    let color = p.tone(t.tone)
+    let panel = v.style(p.tokens.elevation.card.apply(ui.Style {
+        bg: .Some(p.notice_fill(color)), radius: p.tokens.corners.panel,
+        border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke,
+        clip_children: true
+    }))
+    let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,color)
+    let root = v.open_col(key,ui.Box { style: panel, max_w: 420.0, gap: m.gap, pad: ui.Insets.all(m.inset) })
+    defer v.end(move root)
+    v.col("copy",ui.Box { gap: m.stack }) { mut v =>
+        v.text_box("title",t.title,.Fill,.Hug,heading)
+        v.describe_heading()
+        if t.detail.len > 0 {
+            let body = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+            v.text_box("detail",t.detail,.Fill,.Hug,body)
+        }
+    }
+    let row = v.open_row("actions",ui.Box { gap: m.gap })
+    defer v.end(move row)
+    if t.action.len > 0 {
+        button_with(mut v,"action",t.action,ButtonSpec { width: .Fill, disabled: t.disabled },p,move action)
+    }
+    button_with(mut v,"dismiss",if t.dismiss.len == 0 { "Dismiss" } else { t.dismiss },
+        ButtonSpec { width: .Fill, kind: .Quiet },p,move dismiss)
+}

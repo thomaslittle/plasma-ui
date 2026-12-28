@@ -1,0 +1,87 @@
+namespace plasma
+
+/// Host relation on the text node. The target control owns keyboard focus.
+pub const MARK_LABEL_FOR: u8 = 243u8
+
+/// Give the input its own accessible name too, for hosts without relations.
+/// Route primary pointer events through LabelGesture before normal dispatch.
+pub fn label<Msg>(mut v: ui.View<Msg>, key: str, text: str, target: ui.Id, p: Palette,
+    disabled: bool = false, width: ui.Sizing = .Fill) {
+    if key.len == 0 || text.trim_view().len() == 0 || target.is_none() || target == v.scope_id().child(key) { return }
+    let style = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,if disabled { p.disabled_ink() } else { p.text })
+    let node = v.node_count().to_u32()
+    v.text_box(key,text,width,.Hug,style)
+    if disabled { v.describe(ui.DISABLED,"") }
+    ui.engine.insert_mark_sorted(mut v.decl,ui.engine.Mark {
+        node,extra: MARK_LABEL_FOR,flags: 0u8,value_at: 0u32,value_len: 0u32,
+        aux0: (target.bits & 0xffffffffu64).to_u32(),aux1: (target.bits >> 32u64).to_u32()
+    })
+}
+
+@derive(Copy, Eq)
+priv struct LabelHit {
+    id: ui.Id
+    target: ui.Id
+}
+
+priv fn label_hit<Msg>(scene: ui.Scene<Msg>, x: f32, y: f32) -> Option<LabelHit> {
+    let size = scene.vp()
+    if !ui.Rect.new(0.0,0.0,size.w,size.h).contains(x,y) { return .None }
+    let n = scene.slab.v.decl.marks.len()
+    for i in 0..n {
+        let mark = scene.slab.v.decl.marks[n-i-1]
+        if mark.extra != MARK_LABEL_FOR { continue }
+        let at = mark.node.to_u64()
+        let id = scene.slab.v.decl.id[at]
+        let .Some(r) = scene.rect_of(id) else { continue }
+        if !ui.engine.clip_to(scene.slab.shown.clip[at],r).contains(x,y) { continue }
+        let .Some(node) = scene.a11y.node(id) else { continue }
+        if (node.flags & ui.DISABLED) != 0 || ui.authority.pick(scene.latch.routes(),.Control,x,y) is .Some(_) {
+            return .None
+        }
+        let target = ui.Id { bits: mark.aux0.to_u64() | (mark.aux1.to_u64() << 32u64) }
+        if scene.control(target) is .None { return .None }
+        return .Some(LabelHit { id,target })
+    }
+    .None
+}
+
+// Blood 0.0.25 projects on_click, on_drag and on_input as Tab stops.
+// Keep one gesture per window so text stays a passive reader label.
+@derive(Copy)
+pub struct LabelGesture {
+    priv press: Option<LabelHit> = .None
+    priv x: f32 = 0.0
+    priv y: f32 = 0.0
+    priv dragged: bool = false
+}
+
+pub fn LabelGesture.new() -> LabelGesture { LabelGesture {} }
+
+/// Forward Pass, consume Take and dispatch Send through the application's
+/// update handler. Forward Cancel on blur. Recheck both ends on release.
+@inline
+pub fn LabelGesture.route<Msg>(mut g: LabelGesture, scene: ui.Scene<Msg>, input: ui.Input,
+    focus: |ui.Id| -> Msg) -> ui.Reply<Msg> {
+    if input is .Cancel | .Resize { g.press = .None; return .Pass }
+    if input is .Down { x,y } {
+        g.press = label_hit(scene,x,y)
+        if g.press is .None { return .Pass }
+        g.x = x
+        g.y = y
+        g.dragged = false
+        return .Take
+    }
+    let .Some(start) = g.press else { return .Pass }
+    let (x,y) = match input {
+        .Move { x,y } | .Up { x,y } => (x,y)
+        _ => return .Pass
+    }
+    let dx = x-g.x
+    let dy = y-g.y
+    if !(dx*dx+dy*dy <= 16.0) { g.dragged = true }
+    if input is .Move { return .Take }
+    g.press = .None
+    if !g.dragged && label_hit(scene,x,y) == .Some(start) { return .Send(focus(start.target)) }
+    .Take
+}

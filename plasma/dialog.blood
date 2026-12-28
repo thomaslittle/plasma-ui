@@ -90,7 +90,12 @@ priv fn dialog_frame<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal
 // Blood lays children out in unscrolled coordinates, then clips the displayed
 // hit list. Consult the full layout so Tab can reach a fully clipped action.
 priv fn dialog_scroll<Msg>(mut scene: ui.Scene<Msg>, owner: FocusScope, target: ui.Id, pages: f32) -> bool {
-    let viewport = dialog_body(owner.id())
+    let body = dialog_body(owner.id())
+    if target == focus_close_id(owner.id()) { scroll_view(mut scene,body,ui.Id.none(),-10000.0) }
+    else { scroll_view(mut scene,body,target,pages) }
+}
+
+fn scroll_view<Msg>(mut scene: ui.Scene<Msg>, viewport: ui.Id, target: ui.Id, pages: f32) -> bool {
     let .Some(node) = scene.slab.v.decl.find(viewport) else { return false }
     let i = node.to_u64()
     if !(scene.slab.v.decl.kind[i] is .Scroll) { return false }
@@ -99,8 +104,7 @@ priv fn dialog_scroll<Msg>(mut scene: ui.Scene<Msg>, owner: FocusScope, target: 
     let limit = ui.nonneg_f32(ui.engine.content_h_laid(scene.slab.v.decl,i,scene.slab.laid.target)-h)
     let at = scene.eph.scroll_at(viewport,scene.now_ns).x
     let to = at + pages*h
-    if target == focus_close_id(owner.id()) { to = 0.0 }
-    else if !target.is_none() {
+    if !target.is_none() {
         let .Some(index) = scene.slab.v.decl.find(target) else { return false }
         if !contains_focus(scene,viewport,[],index) { return false }
         let field = scene.slab.laid.target[index.to_u64()]

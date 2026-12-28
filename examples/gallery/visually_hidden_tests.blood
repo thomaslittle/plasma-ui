@@ -1,0 +1,96 @@
+namespace gallery.tests
+
+struct HiddenFixture {
+    enabled: bool = false
+    text: str = "Saved"
+    ready: bool = false
+    last: u64 = 0
+}
+
+priv fn hidden_view(s: HiddenFixture, mut v: ui.View<u64>) {
+    v.stack("host",ui.Box { h: .Fill, pad: ui.Insets.all(8.0), gap: 11.0 }) { mut v =>
+        v.row("actions",ui.Box { pad: ui.Insets.all(6.0), gap: 9.0 }) { mut v =>
+            v.button("first","Save",1)
+            if s.enabled { plasma.visually_hidden(mut v,"flow",s.text) }
+            v.button("next","Cancel",2)
+        }
+        if s.enabled {
+            plasma.visually_hidden(mut v,"",s.text)
+            if s.ready { plasma.visually_hidden(mut v,"status","Ready") }
+            else { plasma.visually_hidden(mut v,"status",s.text) }
+        }
+    }
+}
+
+priv fn hidden_update(mut s: HiddenFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.last = msg
+    move cmds
+}
+
+test "hidden text preserves padded layout, actions and focus across changes and removal" {
+    let s = HiddenFixture {}
+    let w = ui.Scene.new<u64>(360.0,180.0)
+    let sh = ui.FakeShell {}
+    let host = ui.key("host")
+    let row = host.child("actions")
+    let first = row.child("first")
+    let next = row.child("next")
+    let label = host.child("status")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+    let count = w.slab.v.node_count()
+    let .Some(a) = w.rect_of(first) else { assert false; return }
+    let .Some(b) = w.rect_of(next) else { assert false; return }
+    let .Some(r) = w.rect_of(row) else { assert false; return }
+    s.enabled = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+    assert w.slab.v.node_count() == count+1 && w.rect_of(row.child("flow")) is .None
+    let .Some(node) = w.a11y.node(label) else { assert false; return }
+    assert node.role is .Label && node.parent == host && node.value_len == 0
+    assert w.a11y.speak(label) == "Saved, text"
+    assert w.a11y.speak(first) == "Save, button" && w.a11y.speak(next) == "Cancel, button"
+    let .Some(ix) = w.slab.v.decl.find(label) else { assert false; return }
+    assert w.slab.v.decl.font[ix.to_u64()].effective_pt() == 0.0
+    w.input_with(mut s,.Key { key: .Tab },hidden_view,hidden_update)
+    assert w.focused() == first
+    w.input_with(mut s,.Key { key: .Tab },hidden_view,hidden_update)
+    assert w.focused() == next
+    w.input_with(mut s,.Key { key: .Tab },hidden_view,hidden_update)
+    assert w.focused() == first
+    s.text = "Saved to the shared folder"
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+    assert w.a11y.speak(label) == "Saved to the shared folder, text"
+    assert w.rect_of(first) == .Some(a) && w.rect_of(next) == .Some(b) && w.rect_of(row) == .Some(r)
+    assert w.focused() == first
+    let x = b.x + 4.0
+    let y = b.y + 4.0
+    w.input_with(mut s,.Down { x,y },hidden_view,hidden_update)
+    w.input_with(mut s,.Up { x,y },hidden_view,hidden_update)
+    assert s.last == 2 && w.focused() == next
+    for blank in ["","  \t\n"] {
+        s.text = blank.clone()
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+        assert w.a11y.node(label) is .None && w.slab.v.node_count() == count
+        assert w.rect_of(next) == .Some(b) && w.focused() == next
+    }
+}
+
+test "hidden labels reuse warmed frame storage when the name changes" {
+    let s = HiddenFixture { enabled: true }
+    let w = ui.Scene.new<u64>(360.0,180.0)
+    let sh = ui.FakeShell {}
+    for _ in 0..20u64 {
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+    }
+    let before = std.perf.heap_allocs()
+    for i in 0..100u64 {
+        s.ready = i % 2 == 0
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},hidden_view)
+    }
+    assert std.perf.heap_allocs() == before
+    assert w.a11y.speak(ui.key("host").child("status")) == "Saved, text"
+}

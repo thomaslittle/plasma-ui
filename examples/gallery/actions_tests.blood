@@ -1,0 +1,103 @@
+namespace gallery
+
+priv fn action_step(mut w: ui.Scene<Msg>, s: State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+priv fn action_key(mut w: ui.Scene<Msg>, mut s: State, key: ui.KeyIn, reverse: bool = false) {
+    w.input_with(mut s,.Key { key,mods: ui.Mods { shift: reverse } },draw,on)
+    action_step(mut w,s)
+}
+
+test "gallery links both roving groups through the selection mode button" {
+    for width in [480.0f32,820.0f32] {
+        for theme in 0..3u64 {
+            for compact in [false,true] {
+                let s = State { page: 1,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                action_step(mut w,s)
+                w.input_with(mut s,.Activate { id: action_link() },draw,on)
+                action_step(mut w,s)
+                let row = body_id(1).child("session")
+                let save = plasma.button_id(row.child("save"))
+                let add = plasma.button_id(row.child("add"))
+                let a = transport_targets()
+                let b = monitor_targets(s.actions)
+                let mode = transport_group(s.actions).after
+                let axis = monitor_group(s.actions).after
+                assert s.actions.active && w.focused() == save
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == add && w.a11y.speak(add) == "Add channel, button"
+                action_key(mut w,mut s,.Enter)
+                assert s.actions.status == 2
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Space)
+                assert s.actions.busy && w.control(save) is .None
+                ui.dispatch_with(mut w,mut s,.Actions(.Save),draw,on)
+                assert s.actions.status == 2
+                action_key(mut w,mut s,.Space)
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == a[0].id
+                action_key(mut w,mut s,.Right)
+                assert w.focused() == a[2].id && s.actions.status == 2
+                action_key(mut w,mut s,.Enter)
+                assert s.actions.status == 4
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == mode
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == b[0].id
+                action_key(mut w,mut s,.Right)
+                action_key(mut w,mut s,.Space)
+                assert s.actions.pressed[0] && s.actions.pressed[1]
+                action_key(mut w,mut s,.Tab,true)
+                assert w.focused() == mode
+                action_key(mut w,mut s,.Tab,true)
+                assert w.focused() == a[2].id
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Enter)
+                assert s.actions.mode is .Optional && s.actions.pressed[0] && !s.actions.pressed[1]
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == b[1].id
+                action_key(mut w,mut s,.Space)
+                action_key(mut w,mut s,.Space)
+                assert !s.actions.pressed[0] && !s.actions.pressed[1]
+                action_key(mut w,mut s,.Tab,true)
+                action_key(mut w,mut s,.Enter)
+                assert s.actions.mode is .Required && s.actions.pressed[0]
+                action_key(mut w,mut s,.Tab)
+                action_key(mut w,mut s,.Tab)
+                assert w.focused() == axis
+                action_key(mut w,mut s,.Enter)
+                assert s.actions.vertical
+                action_key(mut w,mut s,.Tab,true)
+                action_key(mut w,mut s,.Down)
+                assert w.focused() == b[2].id
+                for id in [save,add,a[0].id,a[2].id,mode,b[0].id,b[2].id,axis] {
+                    let r = w.rect_of(id) ?? ui.Rect.zero()
+                    assert r.w >= 24.0 && r.h >= 24.0 && r.right() <= width && r.bottom() <= 449.0
+                }
+                ui.dispatch_with(mut w,mut s,.Actions(.Back),draw,on)
+                action_step(mut w,s)
+                assert !s.actions.active && w.focused() == action_link()
+            }
+        }
+    }
+}
+
+test "warm action surfaces use no Blood heap on redraw" {
+    for vertical in [false,true] {
+        let s = State { page: 1,actions: ActionDemo { active: true,vertical,busy: vertical } }
+        let w = ui.Scene.new<Msg>(480.0,470.0)
+        for _ in 0..20u64 {
+            w.invalidate()
+            action_step(mut w,s)
+        }
+        let blocks = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            w.invalidate()
+            action_step(mut w,s)
+        }
+        assert std.perf.heap_allocs() == blocks
+    }
+}

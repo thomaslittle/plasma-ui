@@ -1,0 +1,157 @@
+namespace plasma
+
+/// Keep this state across draws. Use a distinct stable id per document and
+/// the window number from Scene.open_in (Scene.new uses 1).
+pub struct Textarea {
+    priv committed: str
+    priv document: ui.SharedDocument
+    priv pane: ui.authority.Owner
+}
+
+pub fn Textarea.new(id: ui.Id, move text: str, window: u64 = 1) -> Option<Textarea> {
+    let document = ui.SharedDocument.new(id,text.clone(),ui.doc.HistoryLimit {},1)?
+    let pane = document.mount(id.child("pane"),window)?
+    .Some(Textarea { committed: move text,document: move document,pane })
+}
+
+/// SharedDocument hides its text in 0.0.25. Retain the committed value
+/// using the exact byte span returned by an accepted document splice.
+pub fn Textarea.value(state: Textarea) -> view str from { state } { state.committed }
+
+priv fn Textarea.reflect(mut state: Textarea, delta: ui.doc.EditDelta, inserted: str) {
+    let end = delta.at+delta.deleted_len
+    if delta.at == state.committed.len {
+        state.committed.push(inserted)
+        return
+    }
+    let next = ""
+    std.text.reserve(mut next,state.committed.len-delta.deleted_len+inserted.len)
+    next.push(state.committed[0..delta.at])
+    next.push(inserted)
+    next.push(state.committed[end..state.committed.len])
+    state.committed = move next
+}
+
+priv fn Textarea.move_to<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id,
+    rev: u64, anchor: u64, caret: u64, scroll: f32) {
+    let pos = ui.doc.Selection { anchor,caret }
+    if !state.document.position(state.pane,rev,pos,scroll) { return }
+    if anchor == caret { let _ = scene.eph.caret_to(field,caret.to_u32()) }
+    else { let _ = scene.eph.select(field,anchor.to_u32(),caret.to_u32()) }
+    scene.invalidate()
+}
+
+priv fn textarea_nav(text: str, selection: ui.doc.Selection, key: ui.KeyIn, mods: ui.Mods) -> Option<ui.doc.Selection> {
+    let a = selection.anchor
+    let c = selection.caret
+    if mods.cmd || mods.ctrl {
+        if key is .Char { ch } && (ch == 65 || ch == 97) { return .Some(ui.doc.Selection { caret: text.len }) }
+        return .None
+    }
+    if mods.opt { return .None }
+    let dest = c
+    match key {
+        .Left => if !mods.shift && a != c { dest = std.num.min<u64>(a,c) }
+            else if c > 0 { dest = ui.doc.boundary(text,c-1,.Before) }
+        .Right => if !mods.shift && a != c { dest = std.num.max<u64>(a,c) }
+            else if c < text.len { dest = ui.doc.boundary(text,c+1,.After) }
+        .Home => while dest > 0 && text.byte(dest-1) != 10u8 { dest -= 1 }
+        .End => while dest < text.len && text.byte(dest) != 10u8 { dest += 1 }
+        _ => return .None
+    }
+    .Some(ui.doc.Selection { anchor: if mods.shift { a } else { dest },caret: dest })
+}
+
+/// Application resize actions change rows. In auto mode rows is the user's
+/// preferred minimum, so shrinking the content restores that preference.
+@derive(Copy)
+pub struct TextareaRows {
+    rows: u64 = 3
+    min_rows: u64 = 1
+    max_rows: u64 = 8
+    auto_grow: bool = false
+}
+
+priv fn textarea_height(p: Palette, rows: u64) -> f32 {
+    // OutlineText body metrics. Native line heights vary with the host font.
+    let line = 16.0 * (p.tokens.type_scale.body / 13.0)
+    std.num.max<f32>(p.metrics().control,line*rows.to_f32()+2.0*p.metrics().row_pad)
+}
+
+/// The editor itself owns key. Blood uses label as both name and empty hint.
+/// Hug lets the text system measure hard breaks and soft wraps. Blood 0.0.25
+/// has no editor min/max arguments, so constrain only the just-emitted node.
+pub fn textarea<Msg>(mut v: ui.View<Msg>, key: str, label: str, state: Textarea, size: TextareaRows, p: Palette) {
+    let low = std.num.max<u64>(1,size.min_rows)
+    let high = std.num.max<u64>(low,size.max_rows)
+    let rows = std.num.min<u64>(high,std.num.max<u64>(low,size.rows))
+    let height = textarea_height(p,rows)
+    let style = field_style(mut v,p)
+    let node = v.decl.len()
+    let h: ui.Sizing = if size.auto_grow { .Hug } else { .Fixed(height) }
+    v.editor_in_styled(key,label,.Fill,h,style,state.document,state.pane)
+    if v.decl.len() == node+1 { editor_state(mut v,ui.Id.none(),false,false,true) }
+    if size.auto_grow && v.decl.len() == node+1 {
+        v.decl.min_h[node] = height
+        v.decl.max_h[node] = textarea_height(p,high)
+    }
+}
+
+priv fn textarea_insert(input: ui.Input) -> Option<str> {
+    match input {
+        .Commit { text,.. } => if text.len > 0 { .Some(text.clone()) } else { .None }
+        .Key { key,mods } => {
+            if mods.cmd || mods.ctrl || mods.opt { return .None }
+            match key {
+                .Enter => .Some("\n")
+                .Space => .Some(" ")
+                .Backspace | .Delete => .Some("")
+                .Char { ch } => {
+                    if ch < 32 || ch == 127 || (ch >= 0xF700 && ch <= 0xF8FF) ||
+                        (ch >= 0xD800 && ch <= 0xDFFF) || ch > 0x10FFFF { return .None }
+                    .Some(std.text.from_scalar(ch))
+                }
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// Call before ordinary input routing after modal filtering. Consume true,
+/// including boundary deletes. Scene.edit_document schedules the redraw.
+/// Each event uses the live pane revision so a poll batch can contain several
+/// keystrokes. Pointer selection, preedit and caret scrolling need host support.
+pub fn Textarea.input<Msg>(mut state: Textarea, mut scene: ui.Scene<Msg>, field: ui.Id, input: ui.Input) -> bool {
+    if scene.focused() != field || scene.field_route(field) is .None { return false }
+    for hidden in scene.routing.displayed.occluded { if hidden == field { return false } }
+    let linked = for link in scene.routing.displayed.editors {
+        if link.field == field && link.document == state.document.owner && link.target.owner == state.pane {
+            break true
+        }
+    } else { false }
+    if !linked { return false }
+    let .Some(right) = state.document.lifetimes.right(state.pane.key) else { return false }
+    if !right.enabled { return false }
+    let .Some(session) = state.document.session(state.pane) else { return false }
+    if input is .Key { key,mods } && textarea_nav(state.committed,session.selection,key,mods) is .Some(pos) {
+        state.move_to(mut scene,field,session.rev,pos.anchor,pos.caret,session.scroll_y)
+        return true
+    }
+    let .Some(text) = textarea_insert(input) else { return false }
+    let selection = session.selection
+    if text.len == 0 && selection.anchor == selection.caret {
+        // Document.replace expands either byte edge to the full grapheme.
+        if input is .Key { key: .Backspace,.. } {
+            if selection.caret == 0 { return true }
+            selection.anchor -= 1
+        } else if selection.caret < state.committed.len { selection.anchor += 1 } else { return true }
+    }
+    let edit = ui.doc.Edit.Replace { selection,text: text.clone() }
+    if scene.edit_document(mut state.document,field,session.rev,edit) is .Some(delta) {
+        state.reflect(delta,text)
+        let end = ui.doc.boundary(state.committed,delta.at+delta.inserted_len,.After)
+        state.move_to(mut scene,field,delta.rev,end,end,session.scroll_y)
+    }
+    true
+}

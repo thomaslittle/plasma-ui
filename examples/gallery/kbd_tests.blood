@@ -1,0 +1,113 @@
+namespace gallery.tests
+
+@derive(Copy)
+struct KbdFixture {
+    shortcut: plasma.Shortcut
+    platform: plasma.KeyPlatform = .Linux
+    notation: plasma.KeyNotation = .Names
+}
+
+priv fn draw_kbd(s: KbdFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.platform is .Mac { .Compact } else { .Regular } }
+    v.row("host",ui.Box {}) { mut v =>
+        plasma.kbd(mut v,"hint",s.shortcut,s.platform,p,s.notation)
+        plasma.kbd(mut v,"  ",s.shortcut,s.platform,p,s.notation)
+    }
+}
+
+priv fn expect_kbd(s: KbdFixture, visible: str, name: str) {
+    let w = ui.Scene.new<u64>(420.0,80.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_kbd)
+    let host = ui.key("host")
+    let cap = host.child("hint")
+    let chord = cap.child("chord")
+    let label = cap.child("label")
+    assert w.rect_of(host.child("  ")) is .None && w.slab.v.decl.keys.len() == 0
+    assert w.control(cap) is .None && w.control(label) is .None
+    assert w.a11y.node(chord) is .None
+    let .Some(ix) = w.slab.v.decl.find(chord) else { assert false; return }
+    let at = w.slab.v.decl.text_at[ix.to_u64()].to_u64()
+    assert w.slab.v.decl.text_len[ix.to_u64()].to_u64() == visible.len
+    for j in 0..visible.len { assert w.slab.v.decl.bytes[at+j] == visible.byte(j) }
+    let .Some(node) = w.a11y.node(label) else { assert false; return }
+    assert node.role is .Label && node.value_len == 0
+    assert ((node.flags & ui.DISABLED) != 0) == s.shortcut.disabled
+    assert node.label_len.to_u64() == name.len
+    let names = w.a11y.curr.name_bytes()
+    for j in 0..name.len { assert names[node.label_at.to_u64()+j] == name.byte(j) }
+}
+
+test "kbd separates platform glyphs from one passive readable label" {
+    let s = KbdFixture { shortcut: plasma.Shortcut { key: .Char { ch: 'm' },
+        mods: ui.Mods { ctrl: true, shift: true } } }
+    expect_kbd(s,"Ctrl+Shift+M","Control + Shift + M")
+    s.shortcut.mods = ui.Mods { cmd: true, shift: true }
+    s.platform = .Mac
+    expect_kbd(s,"Cmd+Shift+M","Command + Shift + M")
+    s.notation = .Symbols
+    expect_kbd(s,"⌘⇧M","Command + Shift + M")
+    s.platform = .Windows
+    expect_kbd(s,"Win+Shift+M","Windows + Shift + M")
+    s.platform = .Linux
+    s.shortcut.disabled = true
+    expect_kbd(s,"Super+Shift+M","Super + Shift + M")
+    s.shortcut = plasma.Shortcut.mnemonic('É')
+    expect_kbd(s,"Alt+É","Alt + É")
+}
+
+test "kbd shows bare navigation and function keys and Mac editing chords" {
+    let s = KbdFixture { shortcut: plasma.Shortcut { key: .Tab } }
+    expect_kbd(s,"Tab","Tab")
+    s.shortcut.key = .Escape
+    expect_kbd(s,"Esc","Escape")
+    s.shortcut.key = .PageDown
+    expect_kbd(s,"PgDn","Page Down")
+    s.shortcut.key = .Left
+    expect_kbd(s,"Left","Left arrow")
+    s.notation = .Symbols
+    expect_kbd(s,"←","Left arrow")
+    s.shortcut.key = .Space
+    expect_kbd(s,"Space","Space")
+    s.shortcut.key = .F { n: 12 }
+    expect_kbd(s,"F12","F12")
+    s.platform = .Mac
+    s.shortcut.key = .Enter
+    s.shortcut.mods = ui.Mods { ctrl: true, opt: true }
+    expect_kbd(s,"⌃⌥↩","Control + Option + Return")
+    s.notation = .Names
+    expect_kbd(s,"Ctrl+Opt+Return","Control + Option + Return")
+}
+
+test "kbd omits invalid scalars, unidentified hotkeys and unsupported function keys" {
+    let w = ui.Scene.new<u64>(420.0,80.0)
+    let shell = ui.FakeShell {}
+    for key in [ui.KeyIn.F { n: 0 },ui.KeyIn.F { n: 13 },ui.KeyIn.Hotkey { id: 7 },
+        ui.KeyIn.Char { ch: 32 },ui.KeyIn.Char { ch: 127 },ui.KeyIn.Char { ch: 0xd800 },
+        ui.KeyIn.Char { ch: 0xf700 },ui.KeyIn.Char { ch: 0x110000 }] {
+        let s = KbdFixture { shortcut: plasma.Shortcut { key } }
+        w.invalidate()
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_kbd)
+        assert w.rect_of(ui.key("host").child("hint")) is .None && w.slab.v.decl.keys.len() == 0
+    }
+}
+
+test "kbd redraw reuses warmed frame storage across platform changes" {
+    let w = ui.Scene.new<u64>(420.0,80.0)
+    let shell = ui.FakeShell {}
+    let s = KbdFixture { shortcut: plasma.Shortcut { key: .Char { ch: 'm' },
+        mods: ui.Mods { cmd: true, shift: true } } }
+    for i in 0..20u64 {
+        s.platform = if i % 2 == 0 { plasma.KeyPlatform.Mac } else { plasma.KeyPlatform.Windows }
+        w.invalidate()
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_kbd)
+    }
+    let before = std.perf.heap_allocs()
+    for i in 0..100u64 {
+        s.platform = if i % 2 == 0 { plasma.KeyPlatform.Mac } else { plasma.KeyPlatform.Windows }
+        w.invalidate()
+        let _ = w.step_with(s,mut shell,ui.OutlineText {},draw_kbd)
+    }
+    assert std.perf.heap_allocs() == before
+    assert w.a11y.speak(ui.key("host").child("hint").child("label")) == "Windows + Shift + M, text"
+}

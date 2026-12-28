@@ -1,0 +1,60 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum SwitchLabel { Before, After, Hidden }
+
+@derive(Copy)
+pub struct Switch {
+    checked: bool
+    disabled: bool
+    size: ButtonSize = .Normal
+    placement: SwitchLabel = .After
+    rtl: bool = false
+}
+
+pub fn switch_id(root: ui.Id) -> ui.Id { root.child("control") }
+
+/// One native target, including the label. Hidden still needs a nonblank name.
+pub fn Switch.render<Msg>(s: Switch, mut v: ui.View<Msg>, key: str, label: str, p: Palette, move msg: Msg) {
+    if std.text.trim_start_view(label).len() == 0 { return }
+    let m = p.metrics()
+    let h = m.height(match s.size {
+        .Small => m.control-4.0, .Normal => m.control, .Large => m.control+8.0
+    })
+    let diameter: f32 = match s.size { .Small => 12.0, .Normal => 14.0, .Large => 18.0 }
+    let width = diameter*2.0+2.0
+    let action = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(if s.disabled { ui.Color.clear() } else { ink(p.hover) }),
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
+        pressed_border: .Some(ink(p.focus)), radius: p.tokens.corners.control,
+        color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0,0u8), pad: ui.Insets.zero()
+    })
+    v.stack(key,ui.Box { w: .Hug, min_h: h }) { mut v =>
+        v.button_box("control",label,.Fill,.Fill,action,move msg)
+        v.describe_switch(s.checked)
+        if s.disabled { v.describe(ui.DISABLED,"") }
+
+        // Let Blood mirror both rows together, including the thumb's spacer.
+        let face = direction_style(mut v,if s.rtl { .RightToLeft } else { .LeftToRight })
+        v.row("face",ui.Box { style: face, w: .Hug, min_h: h, align: .Center,
+            gap: m.gap, pad: ui.Insets.xy(3.0,0.0) }) { mut v =>
+            v.decorative()
+            let fg = if s.disabled { p.disabled_ink() } else { p.text }
+            let text = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,fg)
+            if s.placement is .Before {
+                v.text("label",label,text)
+            }
+            let fill = if s.disabled { p.disabled_ink() } else if s.checked { p.accent } else { p.track }
+            let rail = v.style(ui.Style { corners: .Capsule, bg: .Some(ink(fill)) })
+            let knob = v.style(ui.Style { corners: .Circle, bg: .Some(ink(if s.checked { p.active_thumb } else { p.thumb })) })
+            v.row("rail",ui.Box { w: .Fixed(width), h: .Fixed(diameter+4.0), style: rail,
+                pad: ui.Insets.all(2.0), align: .Center }) { mut v =>
+                if s.checked { v.space() }
+                v.rect("knob",ui.Box { w: .Fixed(diameter), h: .Fixed(diameter), style: knob })
+            }
+            if s.placement is .After {
+                v.text("label",label,text)
+            }
+        }
+    }
+}

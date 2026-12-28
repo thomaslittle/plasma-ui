@@ -1,0 +1,103 @@
+namespace gallery
+
+priv fn notify_step(mut scene: ui.Scene<Msg>, s: State) {
+    let sh = ui.FakeShell {}
+    let _ = scene.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+test "notification portal keeps focus, suppresses duplicates and restores the active trigger" {
+    for width in [480.0f32,820.0f32] {
+        for theme in 0..3u64 {
+            for compact in [true,false] {
+                let s = State { page: 6,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                notify_step(mut w,s)
+                let link = body_id(6).child("more").child("show")
+                w.input_with(mut s,.Activate { id: link },draw,on)
+                notify_step(mut w,s)
+                assert s.notifications.active && w.focused() == notify_button(1)
+                let live = plasma.Announcements.new()
+                w.input_with(mut s,.Key { key: .Enter },draw,on)
+                notify_step(mut w,s)
+                let id = notification_id()
+                let rect = w.rect_of(id) ?? ui.Rect.zero()
+                assert rect.w >= 260.0 && rect.h > 0.0 && rect.h <= 144.0
+                assert rect.right() <= width && rect.bottom() <= 450.0
+                assert w.focused() == notify_button(1)
+                let (priority,message) = s.feedback()
+                assert live.observe(priority,message) is .Polite
+                let old = s.notifications.queue.token()
+                ui.dispatch_with(mut w,mut s,.Notify(.Push(1)),draw,on)
+                ui.dispatch_with(mut w,mut s,.Notify(.Push(3)),draw,on)
+                ui.dispatch_with(mut w,mut s,.Notify(.Dismiss(old)),draw,on)
+                let (next,text) = s.feedback()
+                assert live.observe(next,text) is .Silent && s.notifications.queue.count() == 2
+                notify_step(mut w,s)
+                let dismiss = plasma.toast_dismiss_id(id)
+                w.input_with(mut s,.Activate { id: dismiss },draw,on)
+                notify_step(mut w,s)
+                let (kind,copy) = s.feedback()
+                assert live.observe(kind,copy) is .Assertive && s.notifications.queue.key() == 3
+                let action = plasma.toast_action_id(id)
+                assert w.a11y.speak(action) == "Retry, button"
+                w.input_with(mut s,.Activate { id: action },draw,on)
+                notify_step(mut w,s)
+                assert w.focused() == notify_button(3) && s.notifications.result == 3
+                assert s.notifications.queue.count() == 0 && w.rect_of(id) is .None
+                ui.dispatch_with(mut w,mut s,.Notify(.Back),draw,on)
+                notify_step(mut w,s)
+                assert !s.notifications.active && w.focused() == link
+            }
+        }
+    }
+}
+
+test "notification time stops on hover then teardown rejects earlier tokens" {
+    let s = State { page: 6 }
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    s.notifications.active = true
+    assert s.notifications.queue.push(1,100,1)
+    let old = s.notifications.queue.token()
+    notify_step(mut w,s)
+    let id = notification_id()
+    let rect = w.rect_of(id) ?? ui.Rect.zero()
+    s.notifications.x = rect.x+1.0
+    s.notifications.y = rect.y+1.0
+    assert !notification_tick(mut s.notifications,w,30) && s.notifications.queue.wakeup() is .Idle
+    assert !notification_tick(mut s.notifications,w,500)
+    s.notifications.x = 0.0
+    assert !notification_tick(mut s.notifications,w,510)
+    assert s.notifications.queue.wakeup() == ui.Wakeup.At { deadline_ns: 581u64 }
+    assert notification_tick(mut s.notifications,w,581)
+    ui.dispatch_with(mut w,mut s,.Notify(.Push(2)),draw,on)
+    ui.dispatch_with(mut w,mut s,.Page(4),draw,on)
+    assert !s.notifications.active && s.notifications.queue.count() == 0
+    ui.dispatch_with(mut w,mut s,.Page(6),draw,on)
+    ui.dispatch_with(mut w,mut s,.Notify(.Show),draw,on)
+    ui.dispatch_with(mut w,mut s,.Notify(.Push(1)),draw,on)
+    ui.dispatch_with(mut w,mut s,.Notify(.Dismiss(old)),draw,on)
+    assert s.notifications.queue.key() == 1
+    ui.dispatch_with(mut w,mut s,.Reset,draw,on)
+    assert s.notifications.active && s.notifications.queue.wakeup() is .Idle
+}
+
+test "notification redraw and deadline checks reuse warmed storage" {
+    for key in 1..4u64 {
+        let s = State { page: 6 }
+        let w = ui.Scene.new<Msg>(820.0,486.0)
+        s.notifications.active = true
+        assert s.notifications.queue.push(key,1000,1)
+        for _ in 0..20u64 {
+            w.invalidate()
+            notify_step(mut w,s)
+        }
+        assert w.rect_of(notification_id()) is .Some(_)
+        let before = std.perf.heap_allocs()
+        for i in 1..101u64 {
+            assert !notification_tick(mut s.notifications,w,i)
+            w.invalidate()
+            notify_step(mut w,s)
+        }
+        assert before == std.perf.heap_allocs()
+    }
+}

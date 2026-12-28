@@ -229,7 +229,7 @@ test "title-only RTL popover has one localized close action and a physical ancho
         w.invalidate()
         let _ = w.step_with(s,mut sh,ui.OutlineText {},columns_rtl)
         assert w.rect_of(active.panel) is .Some(r) && r == out.rect
-        // Blood 0.0.24's diagnostic speak() replaces non-ASCII bytes.
+        // Blood 0.0.25's diagnostic speak() replaces non-ASCII bytes.
         // Inspect the actual label delivered to the access bridge instead.
         let .Some(button) = w.a11y.node(pop.close_id()) else { assert false; return }
         let bytes = w.a11y.curr.name_bytes()

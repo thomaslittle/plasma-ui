@@ -1,0 +1,19 @@
+namespace plasma
+
+/// A passive boundary. Blood exposes the column as Group and the legend
+/// as its value. Hosts can name it from the matching direct title heading.
+@inline
+pub fn group_box<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette,
+    controls: |mut ui.View<Msg>| -> ()) {
+    if key.len == 0 || std.text.trim_start_view(label).len() == 0 { return }
+    let m = p.metrics()
+    let border = v.style(ui.Style { radius: p.tokens.corners.panel,
+        border: .Some(ink(p.outline)), border_w: p.tokens.interaction.stroke })
+    let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,p.text)
+    let root = v.open_col(key,ui.Box { w: .Fill, gap: m.gap, pad: ui.Insets.all(m.inset), style: border })
+    defer v.end(move root)
+    v.describe(0u8,label)
+    v.text_box("title",label,.Fill,.Hug,heading)
+    v.describe_heading()
+    v.col("controls",ui.Box { gap: m.stack },controls)
+}

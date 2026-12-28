@@ -1,0 +1,85 @@
+namespace plasma
+
+pub struct ToggleItem {
+    key: str
+    label: str
+    pressed: bool = false
+    disabled: bool = false
+}
+
+@derive(Copy)
+pub enum ToggleMode { Required, Optional, Multiple }
+
+/// Compute each output from the same pre-activation slice. An unavailable
+/// sender leaves the group unchanged. A missing output has no pressed state.
+pub fn toggle_change(mode: ToggleMode, items: [ToggleItem], index: u64, at: u64) -> bool {
+    if at >= items.len { return false }
+    if index >= items.len || items[index].disabled { return items[at].pressed }
+    match mode {
+        .Required => at == index
+        .Optional => at == index && !items[at].pressed
+        .Multiple => if at == index { !items[at].pressed } else { items[at].pressed }
+    }
+}
+
+/// The native button, relative to the group's own ID.
+pub fn toggle_group_id(group: ui.Id, key: str) -> ui.Id {
+    if group.is_none() || key.len == 0 { ui.Id.none() } else { toggle_id(group.child(key)) }
+}
+
+priv fn grouped_toggle<Msg>(mut v: ui.View<Msg>, item: ToggleItem, g: KeyGroup, p: Palette,
+    send: |NavEvent| -> Msg) {
+    let h = p.metrics().control
+    let fill = if item.disabled { ink(p.background) } else if item.pressed {
+        p.selected_fill()
+    } else { ink(p.control) }
+    let fg = if item.disabled { p.disabled_ink() } else if item.pressed { p.accent } else { p.text }
+    let style = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(if item.disabled || item.pressed { fill } else { ink(p.hover) }),
+        border_w: p.tokens.interaction.stroke, border: .Some(ui.Color.clear()), pressed_border: .Some(ink(p.focus)),
+        radius: p.tokens.corners.mark, color: .Some(ink(fg)),
+        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        pad: ui.Insets.xy(p.tokens.space.tight,p.tokens.type_scale.button_inset(h))
+    })
+    let id = toggle_group_id(v.scope_id(),item.key)
+    let root = v.open_stack(item.key,ui.Box { min_w: MIN_TARGET, h: .Fixed(h) })
+    defer v.end(move root)
+    v.button_box("control",item.label,.Fill,.Fill,style,send(.Activate(id)))
+    let state = if item.pressed { ui.CHECKED } else { 0u8 }
+    let words = Labels {}
+    v.describe(if item.disabled { state | ui.DISABLED } else { state },if item.pressed { "" } else { words.unchecked.clone() })
+    if !item.disabled { group_keys(mut v,g,send) }
+
+    // The Linux bridge needs this sibling even when the mark is absent.
+    v.col("plasma-toggle-face",ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 2.0 } }) { mut v =>
+        v.decorative()
+        if item.pressed {
+            let bar = v.style(ui.Style { bg: .Some(ink(fg)), radius: p.tokens.corners.mark })
+            v.rect("line",ui.Box { w: .Fixed(14.0), h: .Fixed(2.0), style: bar })
+        }
+    }
+}
+
+/// Render in logical order. Bind group_entry on the adjacent leaves and
+/// route events through RovingFocus.handle before committing any change.
+pub fn toggle_group<Msg>(mut v: ui.View<Msg>, key: str, items: [ToggleItem], g: KeyGroup, p: Palette,
+    send: |NavEvent| -> Msg) {
+    if key.len == 0 || items.len == 0 { return }
+    // Validate the short strip before registering any ambiguous routes.
+    for i in 0..items.len {
+        if items[i].key.len == 0 { return }
+        for j in 0..i {
+            if items[i].key == items[j].key { return }
+        }
+    }
+    let seam = p.tokens.space.seam
+    let rail = v.style(ui.Style {
+        direction: if g.rtl { .RightToLeft } else { .LeftToRight },
+        bg: .Some(ink(p.outline)), radius: p.tokens.corners.control,
+        pad: ui.Insets.xy(seam,seam)
+    })
+    let box = ui.Box { style: rail, gap: seam }
+    let group = if g.axis is .Vertical { v.open_col(key,box) } else { v.open_row(key,box) }
+    defer v.end(move group)
+    for i in 0..items.len { grouped_toggle(mut v,items[i],g,p,send) }
+}

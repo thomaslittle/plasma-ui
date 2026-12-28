@@ -113,12 +113,18 @@ def verify():
         for name in "base return cancel cancel-click success light compact contrast".split():
             assert panel_bounds(frame(name)) is None,(d,name)
         assert panel_bounds(frame("workspace"))==(24,10,448,324)
+        def cyan(name,box):
+            # Fractional button positions can blend the focus stroke.
+            return sum(count for count,(r,g,b) in frame(name).crop(box).getcolors(65536)
+                       if r<70 and g>155 and b>175)>15
+        assert cyan("workspace",(378,24,436,56)),d
+        assert cyan("danger",(245,180,315,218)),d
         assert diff("workspace","paged",(50,104,420,294))
         assert not diff("workspace","paged",(43,27,419,78))
         assert diff("back","pin",(43,89,422,301))
         # A changed body can still have keyboard focus below the viewport.
         for state in ("back", "reverse"):
-            assert (0,229,255) in frame(state).crop((41,273,161,309)).getdata(),(d,state)
+            assert cyan(state,(41,273,161,309)),(d,state)
         assert not diff("workspace","wrapped",(43,90,422,300))
         assert not diff("back","reverse",(43,90,422,300))
         assert not diff("danger","blocked",(247,189,414,226))

@@ -1,0 +1,103 @@
+namespace plasma
+
+@derive(Copy)
+struct ToastEntry {
+    key: u64 = 0
+    token: u64 = 0
+    duration_ns: u64 = 0
+}
+
+/// One visible head and up to three waiting entries. Applications own the
+/// payloads, render the head and include its token in dismissal messages.
+pub struct ToastQueue {
+    priv entries: [ToastEntry; 4] = [ToastEntry {}; 4]
+    priv size: u64 = 0
+    priv serial: u64 = 0
+    priv clock: u64 = 0
+    priv paused: bool = false
+    // Absolute deadline while running, remaining nanoseconds while paused.
+    priv timer: u64 = 0
+}
+
+pub fn ToastQueue.new() -> ToastQueue { ToastQueue {} }
+
+pub fn ToastQueue.count(q: ToastQueue) -> u64 { q.size }
+
+pub fn ToastQueue.key(q: ToastQueue) -> u64 { q.entries[0].key }
+
+pub fn ToastQueue.token(q: ToastQueue) -> u64 { q.entries[0].token }
+
+priv fn ToastQueue.observe_time(mut q: ToastQueue, now: u64) {
+    if now > q.clock { q.clock = now }
+}
+
+priv fn ToastQueue.start_head(mut q: ToastQueue) {
+    let duration = q.entries[0].duration_ns
+    q.timer = if q.paused { duration } else { q.clock.saturating_add(duration) }
+}
+
+/// Refresh duplicates in place even when full. Zero duration is sticky.
+/// Fail closed on token exhaustion so a stale action can never match again.
+pub fn ToastQueue.push(mut q: ToastQueue, key: u64, duration_ns: u64, now: u64) -> bool {
+    if key == 0 || q.serial == std.u64.MAX { return false }
+    let at = 0u64
+    while at < q.size && q.entries[at].key != key { at += 1 }
+    if at == 4 { return false }
+    if at == q.size { q.size += 1 }
+    q.serial += 1
+    q.entries[at] = ToastEntry { key, token: q.serial, duration_ns }
+    q.observe_time(now)
+    if at == 0 { q.start_head() }
+    true
+}
+
+/// Clear all entries and pause state without recycling action tokens.
+pub fn ToastQueue.clear(mut q: ToastQueue) {
+    let serial = q.serial
+    q = ToastQueue { serial }
+}
+
+priv fn ToastQueue.remove_head(mut q: ToastQueue) {
+    if q.size == 1 {
+        q.clear()
+        return
+    }
+    for i in 1u64..q.size { q.entries[i-1] = q.entries[i] }
+    q.size -= 1
+    q.entries[q.size] = ToastEntry {}
+    q.start_head()
+}
+
+pub fn ToastQueue.dismiss(mut q: ToastQueue, token: u64, now: u64) -> bool {
+    if token == 0 || token != q.token() { return false }
+    q.observe_time(now)
+    q.remove_head()
+    true
+}
+
+/// Pass the combined hover OR focus state. Only edges change the timer.
+pub fn ToastQueue.pause(mut q: ToastQueue, paused: bool, now: u64) {
+    if q.size == 0 { return }
+    q.observe_time(now)
+    if paused == q.paused { return }
+    q.paused = paused
+    if paused { q.timer = q.timer.saturating_sub(q.clock) }
+    else { q.timer = q.clock.saturating_add(q.timer) }
+}
+
+priv fn ToastQueue.running(q: ToastQueue) -> bool {
+    !q.paused && q.entries[0].duration_ns != 0
+}
+
+/// Expire at most one head. A late poll never spends a waiting entry's time.
+pub fn ToastQueue.advance(mut q: ToastQueue, now: u64) -> bool {
+    if q.size == 0 { return false }
+    q.observe_time(now)
+    if !q.running() || q.clock < q.timer { return false }
+    q.remove_head()
+    true
+}
+
+pub fn ToastQueue.wakeup(q: ToastQueue) -> ui.Wakeup {
+    if q.running() { .At { deadline_ns: q.timer } } else { .Idle }
+}

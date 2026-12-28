@@ -273,10 +273,12 @@ pub fn reveal(scroll: &ScrollHandle, row: Option<usize>) {
         };
         let viewport = scroll.bounds();
         let mut offset = scroll.offset();
-        if item.top() + offset.y < viewport.top() || item.size.height > viewport.size.height {
-            offset.y = viewport.top() - item.top();
-        } else if item.bottom() + offset.y > viewport.bottom() {
-            offset.y = viewport.bottom() - item.bottom();
+        // Blood dialog_scroll keeps three pixels around the focus outline.
+        let pad = px(3.).min(((viewport.size.height - item.size.height) * 0.5).max(px(0.)));
+        if item.top() + offset.y < viewport.top() + pad || item.size.height > viewport.size.height {
+            offset.y = viewport.top() + pad - item.top();
+        } else if item.bottom() + offset.y > viewport.bottom() - pad {
+            offset.y = viewport.bottom() - pad - item.bottom();
         }
         offset.y = offset.y.clamp(-scroll.max_offset().y, px(0.));
         scroll.set_offset(offset);

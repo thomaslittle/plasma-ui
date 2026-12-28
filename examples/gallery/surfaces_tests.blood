@@ -1,0 +1,73 @@
+namespace gallery
+
+priv fn surfaces_step(mut w: ui.Scene<Msg>, s: State) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+}
+
+test "surfaces keep the trigger order and restore each modal opener" {
+    for width in [480.0f32,820.0f32] {
+        for theme in 0..3u64 {
+            for compact in [true,false] {
+                let s = State { page: 1,theme,compact }
+                let w = ui.Scene.new<Msg>(width,470.0)
+                surfaces_step(mut w,s)
+                w.input_with(mut s,.Activate { id: surfaces_link() },draw,on)
+                surfaces_step(mut w,s)
+                assert s.surfaces.active && w.focused() == body_id(1).child("tools").child("back")
+                w.input_with(mut s,.Key { key: .Tab },draw,on)
+                assert surface_tick(mut s,w,100)
+                w.invalidate()
+                surfaces_step(mut w,s)
+                assert w.focused() == surface_trigger("tip") && s.surfaces.tip.visible()
+                w.input_with(mut s,.Key { key: .Tab },draw,on)
+                let _ = surface_tick(mut s,w,200)
+                assert w.focused() == surface_trigger("card") && !s.surfaces.tip.visible()
+                for key in ["sheet","drawer"] {
+                    let trigger = surface_trigger(key)
+                    let hit = w.rect_of(trigger) ?? ui.Rect.zero()
+                    assert hit.w >= 24.0 && hit.h >= 24.0 && hit.right() <= width && hit.bottom() <= 448.0
+                    w.input_with(mut s,.Activate { id: trigger },draw,on)
+                    surfaces_step(mut w,s)
+                    let owner = s.root.current()
+                    assert s.root.depth() == 1 && w.focused() == plasma.focus_close_id(owner.id())
+                    let panel = w.rect_of(owner.id().child("panel")) ?? ui.Rect.zero()
+                    assert panel.w > 0.0 && panel.h > 0.0 && panel.right() <= width && panel.bottom() <= 470.0
+                    if key == "sheet" { assert panel.right() == width }
+                    else { assert panel.bottom() == 470.0 }
+                    w.input_with(mut s,.Key { key: .Escape },draw,on)
+                    surfaces_step(mut w,s)
+                    assert s.root.depth() == 0 && w.focused() == trigger
+                }
+                ui.dispatch_with(mut w,mut s,.Page(2),draw,on)
+                assert !s.surfaces.active && s.surfaces.wakeup() is .Idle
+            }
+        }
+    }
+}
+
+test "warmed surface redraws keep the Blood heap flat" {
+    for mode in 0..4u64 {
+        let s = State { page: 1 }
+        let w = ui.Scene.new<Msg>(820.0,486.0)
+        ui.dispatch_with(mut w,mut s,.Surface(.Show),draw,on)
+        surfaces_step(mut w,s)
+        if mode == 0 {
+            let _ = surface_tick(mut s,w,1)
+            let _ = s.surfaces.tip.observe(2,plasma.TooltipInput { focus: true })
+        } else if mode == 1 {
+            let _ = surface_tick(mut s,w,1)
+            ui.dispatch_with(mut w,mut s,.Surface(.Card),draw,on)
+        } else { ui.dispatch_with(mut w,mut s,.Surface(.Open(mode == 3)),draw,on) }
+        for _ in 0..20u64 {
+            w.invalidate()
+            surfaces_step(mut w,s)
+        }
+        let before = std.perf.heap_allocs()
+        for _ in 0..100u64 {
+            w.invalidate()
+            surfaces_step(mut w,s)
+        }
+        assert before == std.perf.heap_allocs()
+    }
+}

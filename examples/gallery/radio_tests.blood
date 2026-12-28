@@ -1,0 +1,155 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct RadioFixture {
+    g: plasma.KeyGroup
+    selected: ui.Id
+    commits: u64 = 0
+}
+
+priv fn radio_test_event(event: plasma.NavEvent) -> plasma.NavEvent { event }
+
+priv fn radio_test_items() -> [plasma.RadioItem;3] {
+    [
+        plasma.RadioItem { key: "a", label: "Low" },
+        plasma.RadioItem { key: "b", label: "Mid", disabled: true },
+        plasma.RadioItem { key: "c", label: "High" }
+    ]
+}
+
+priv fn draw_radio_fixture(s: RadioFixture, mut v: ui.View<plasma.NavEvent>) {
+    let p = plasma.Palette { density: if s.g.rtl { .Compact } else { .Regular } }
+    let items = radio_test_items()
+    v.col("form",ui.Box {}) { mut v =>
+        plasma.button(mut v,"before","Before",.Normal,p,.Enter(false))
+        plasma.group_entry(mut v,s.g,radio_test_event)
+        plasma.radio_group(mut v,"level","Level",items,s.selected,s.g,p,radio_test_event)
+        plasma.button(mut v,"after","After",.Normal,p,.Enter(true))
+        plasma.group_entry(mut v,s.g,radio_test_event)
+        plasma.radio(mut v,"locked","Default",plasma.RadioSpec { checked: true,disabled: true },p,.Enter(false))
+    }
+}
+
+priv fn on_radio_fixture(mut s: RadioFixture, move msg: plasma.NavEvent,
+    move cmds: ui.Cmds<plasma.NavEvent>) -> ui.Cmds<plasma.NavEvent> {
+    let root = ui.key("form").child("level")
+    let items = radio_test_items()
+    let order = [plasma.FocusTarget { id: ui.Id.none() };3]
+    for i in 0..items.len {
+        order[i] = plasma.FocusTarget { id: plasma.radio_group_id(root,items[i].key), disabled: items[i].disabled }
+    }
+    if plasma.radio_handle(mut cmds,s.g,order,s.selected,msg) is .Some(id) {
+        s.selected = id
+        s.commits += 1
+    }
+    move cmds
+}
+
+priv fn radio_test_key(mut w: ui.Scene<plasma.NavEvent>, mut s: RadioFixture, key: ui.KeyIn, shift: bool = false) {
+    w.input_with(mut s,.Key { key, mods: ui.Mods { shift } },draw_radio_fixture,on_radio_fixture)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_radio_fixture)
+}
+
+test "radio entry restores selection and arrows select across disabled options in either direction" {
+    let form = ui.key("form")
+    let root = form.child("level")
+    let first = plasma.radio_group_id(root,"a")
+    let locked = plasma.radio_group_id(root,"b")
+    let last = plasma.radio_group_id(root,"c")
+    let single = plasma.radio_id(form.child("locked"))
+    let dot = root.child("options").child("c").child("face").child("ring").child("dot")
+    assert last == root.child("options").child("c").child("control")
+    assert plasma.radio_group_id(root,"").is_none()
+    assert plasma.radio_group_id(ui.Id.none(),"a").is_none()
+    for axis in [plasma.Axis.Horizontal,plasma.Axis.Vertical] {
+        for rtl in [false,true] {
+            let g = plasma.KeyGroup { before: form.child("before"), after: form.child("after"), axis, rtl }
+            let s = RadioFixture { g, selected: last }
+            let w = ui.Scene.new<plasma.NavEvent>(300.0,260.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_radio_fixture)
+            let a = w.rect_of(first) ?? ui.Rect.zero()
+            let c = w.rect_of(last) ?? ui.Rect.zero()
+            assert a.w >= 24.0 && a.h >= 24.0 && c.w >= 24.0 && c.h >= 24.0
+            if axis is .Vertical { assert a.bottom() <= c.y }
+            else if rtl { assert c.right() <= a.x }
+            else { assert a.right() <= c.x }
+            assert w.a11y.speak(root.child("title")) == "Level, heading"
+            assert w.a11y.speak(single) == "Default, radio button, checked, dimmed"
+            assert w.a11y.speak(locked) == "Mid, radio button, unchecked, dimmed"
+            assert w.control(single) is .None && w.control(locked) is .None
+            assert w.a11y.speak(last) == "High, radio button, checked"
+            assert w.rect_of(dot) is .Some
+            w.input_with(mut s,.Activate { id: locked },draw_radio_fixture,on_radio_fixture)
+            w.input_with(mut s,.Focus(g.before),draw_radio_fixture,on_radio_fixture)
+            radio_test_key(mut w,mut s,.Tab)
+            assert w.focused() == last && w.focus_visible() && s.commits == 0
+            let next = if axis is .Vertical { ui.KeyIn.Down } else if rtl { ui.KeyIn.Left } else { ui.KeyIn.Right }
+            radio_test_key(mut w,mut s,next)
+            assert w.focused() == first && s.selected == first && s.commits == 1
+            assert w.a11y.speak(first) == "Low, radio button, checked"
+            assert w.a11y.speak(last) == "High, radio button, unchecked"
+            assert w.rect_of(dot) is .None
+            radio_test_key(mut w,mut s,next)
+            assert w.focused() == last && s.selected == last
+            radio_test_key(mut w,mut s,.Home)
+            assert w.focused() == first && s.selected == first
+            radio_test_key(mut w,mut s,.End)
+            radio_test_key(mut w,mut s,.Space)
+            assert s.selected == last && s.commits == 5
+            radio_test_key(mut w,mut s,.Tab)
+            assert w.focused() == g.after
+            radio_test_key(mut w,mut s,.Tab,true)
+            assert w.focused() == last
+            radio_test_key(mut w,mut s,.Tab,true)
+            assert w.focused() == g.before && s.commits == 5
+        }
+    }
+}
+
+test "radio fallback and Tab bypass never commit an unavailable choice" {
+    let cmds = ui.Cmds.new<plasma.NavEvent>()
+    let g = plasma.KeyGroup { before: ui.key("prev"), after: ui.key("next"), wrap: false, activate_on_focus: true }
+    let a = plasma.FocusTarget { id: ui.key("a") }
+    let off = plasma.FocusTarget { id: ui.key("off"), disabled: true }
+    assert plasma.radio_handle(mut cmds,g,[off,a],off.id,.Enter(true)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == a.id
+    assert plasma.radio_handle(mut cmds,g,[off],off.id,.Enter(false)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == g.after
+    assert plasma.radio_handle(mut cmds,g,[],a.id,.Enter(true)) is .None
+    assert cmds.pop() is .Some(.Focus(id)) && id == g.before
+    assert plasma.radio_handle(mut cmds,g,[off,a],a.id,.Activate(off.id)) is .None
+    assert plasma.radio_handle(mut cmds,g,[a],a.id,.Activate(ui.key("gone"))) is .None
+    assert plasma.radio_handle(mut cmds,g,[off,a],a.id,.Move { from: a.id, key: .Left }) is .None
+    assert cmds.is_empty()
+}
+
+priv fn single_radio(selected: bool, mut v: ui.View<bool>) {
+    plasma.radio(mut v,"route","Headphones",plasma.RadioSpec { checked: selected },plasma.Palette {},true)
+    plasma.radio(mut v,"empty"," ",plasma.RadioSpec {},plasma.Palette {},false)
+}
+
+priv fn select_route(mut selected: bool, move msg: bool, move cmds: ui.Cmds<bool>) -> ui.Cmds<bool> {
+    selected = msg
+    move cmds
+}
+
+test "standalone radio selects without toggling off and rejects an empty name" {
+    let w = ui.Scene.new<bool>(220.0,80.0)
+    let selected = false
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(selected,mut sh,ui.OutlineText {},single_radio)
+    let route = plasma.radio_id(ui.key("route"))
+    assert w.a11y.node(plasma.radio_id(ui.key("empty"))) is .None
+    assert w.a11y.speak(route) == "Headphones, radio button, unchecked"
+    let r = w.rect_of(route) ?? ui.Rect.zero()
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut selected,.Down { x,y },single_radio,select_route)
+    w.input_with(mut selected,.Up { x,y },single_radio,select_route)
+    let _ = w.step_with(selected,mut sh,ui.OutlineText {},single_radio)
+    assert selected && w.a11y.speak(route) == "Headphones, radio button, checked"
+    w.input_with(mut selected,.Key { key: .Space,mods: ui.Mods {} },single_radio,select_route)
+    assert w.focused() == route && selected
+}

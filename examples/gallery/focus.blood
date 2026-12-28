@@ -194,24 +194,41 @@ fn focus_dialog(demo: FocusDemo, root: plasma.RootView, owner: plasma.FocusScope
                 plasma.ButtonSpec { kind: .Primary },p,.Trap(.Dismiss(layer.request(.Close))),.Trap(.ApplyPin(owner)))
         }
     } else if owner.id() == ui.key("shell").child("detail") {
-        let _ = detail_dialog(demo.workspace).with_footer(mut v,root,portal,"detail",p,plasma.Labels {},
+        if !demo.workspace {
+            let dialog = detail_dialog(false)
+            let layout = plasma.PortalLayout { pad: ui.Insets.all(p.tokens.space.group) }
+            let box = ui.Box { max_w: 368.0, max_h: 256.0, pad: ui.Insets.all(p.tokens.space.panel),
+                gap: p.metrics().panel_gap, style: plasma.card_style(mut v,p) }
+            let _ = dialog.surface(mut v,root,portal,"detail",p,layout,box,
+                { r => .Trap(.Dismiss(r)) }) { mut v,move active =>
+                v.row("header",ui.Box { align: .Center }) { mut v =>
+                    let title = plasma.type_style(mut v,p.tokens.type_scale.heading,ui.FACE_SEMIBOLD,p.text)
+                    v.text("title",dialog.title,title)
+                    v.describe_heading()
+                    v.space()
+                    plasma.button(mut v,"close","Close",.Normal,p,.Trap(.Dismiss(active.request(.Close))))
+                }
+                v.scroll("body",ui.Box { h: .Fill, gap: p.metrics().panel_gap }) { mut v =>
+                    v.text_box("dialog-description",dialog.description,.Fill,.Hug,hint)
+                    bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
+                    plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
+                }
+            }
+            return
+        }
+        // Navigation shows a host-drawn panel, Workspace a pinned footer.
+        let _ = detail_dialog(true).with_footer(mut v,root,portal,"detail",p,plasma.Labels {},
             { r => .Trap(.Dismiss(r)) },{ mut v =>
-            if !demo.workspace {
-                bindings(mut v,p,["Next control","Previous control","Leave group"],["Tab","Shift Tab","Esc"])
-            }
             plasma.button(mut v,"pin",if pinned { "Unpin group" } else { "Pin group" },.Normal,p,.Trap(.ReviewPin(owner)))
-            if demo.workspace {
-                plasma.rule(mut v,"line",p)
-                bindings(mut v,p,["New tab","Close tab","Reopen tab","Next tab","Previous tab","New window",
-                    "Split right","Split down","Toggle sidebar","Quick open","Find in files","Command palette"],
-                    ["Ctrl T","Ctrl W","Ctrl Shift T","Ctrl Tab","Ctrl Shift Tab","Ctrl N",
-                    "Ctrl R","Ctrl D","Ctrl B","Ctrl P","Ctrl Shift F","Ctrl Shift P"])
-                plasma.button(mut v,"back","Back to groups",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
-            }
+            plasma.rule(mut v,"line",p)
+            bindings(mut v,p,["New tab","Close tab","Reopen tab","Next tab","Previous tab","New window",
+                "Split right","Split down","Toggle sidebar","Quick open","Find in files","Command palette"],
+                ["Ctrl T","Ctrl W","Ctrl Shift T","Ctrl Tab","Ctrl Shift Tab","Ctrl N",
+                "Ctrl R","Ctrl D","Ctrl B","Ctrl P","Ctrl Shift F","Ctrl Shift P"])
+            plasma.button(mut v,"back","Back to groups",.Normal,p,.Trap(.Dismiss(layer.request(.Close))))
         }) { mut v =>
             plasma.rule(mut v,"divider",p)
-            let count = if demo.workspace { "12 shortcuts" } else { "3 shortcuts" }
-            v.text("summary",if pinned { "${count} / Pinned" } else { count },hint)
+            v.text("summary",if pinned { "12 shortcuts / Pinned" } else { "12 shortcuts" },hint)
         }
     } else {
         let dialog = plasma.Dialog { title: "Keyboard shortcuts", description: "Choose a group. Click outside or press Esc to return." }
@@ -361,12 +378,15 @@ pub fn dialog_key(mut s: State, mut scene: ui.Scene<Msg>, key: ui.KeyIn, mods: u
 /// Intercept only the active modal or popup. Keep the placement controls
 /// live while the popup moves. Ordinary tip clicks still pass through.
 pub fn filter_layer(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    if s.notifications.active { return notification_filter(mut s,mut scene,ev) }
+    if s.surfaces.active { return surface_filter(mut s,mut scene,ev) }
     if s.page == 8 {
         if s.root.depth() > 0 { return s.alert.host(mut s.focus.gesture,s.root,mut scene,ev) }
         s.focus.gesture.cancel()
         return plasma.alert_repeat(ev) && (scene.focused() == alert_opener(false) || scene.focused() == alert_opener(true))
     }
     if s.shows_menus() { return filter_menus(mut s,mut scene,ev) }
+    if s.shows_commands() { return filter_commands(mut s,mut scene,ev) }
     if s.page != FOCUS { return false }
     if s.focus.view.active { return filter_options(mut s,mut scene,ev) }
     if s.root.depth() == 0 {

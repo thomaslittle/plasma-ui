@@ -130,9 +130,10 @@ fn placement_example(demo: PlacementDemo, root: plasma.RootView, mut v: ui.View<
     let spec = plasma.Placement { edge: side[demo.side],align: align[demo.align],gap,scale,
         inset: ui.Insets.all(p.tokens.space.block),direction: if demo.rtl { .RightToLeft } else { .LeftToRight } }
     let board = ui.Rect.new(0.0,0.0,width,212.0)
-    let margin = p.tokens.space.block
-    let anchor = ui.Rect.new(if demo.right { width-84.0-margin } else { margin },
-        if demo.bottom { board.h-m.control-margin } else { margin },84.0,m.control)
+    let requested = ui.Rect.new(if demo.right { width-84.0 } else { 0.0 },
+        if demo.bottom { board.h-m.control } else { 0.0 },84.0,m.control)
+    let .Some(origin) = spec.absolute(requested,board) else { return }
+    let anchor = origin.rect
     let popup = example_popup()
     let open = popup.layer(root)
     let offer = spec.place(anchor,board,ui.Size { w: 172.0,h: 52.0+m.control })

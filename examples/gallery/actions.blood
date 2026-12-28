@@ -1,0 +1,167 @@
+namespace gallery
+
+@derive(Copy)
+pub enum ActionEvent {
+    Show, Back, Save, Add, Busy, Mode, Axis,
+    Transport(plasma.NavEvent), Monitor(plasma.NavEvent)
+}
+
+@derive(Copy)
+pub struct ActionDemo {
+    active: bool = false
+    busy: bool = false
+    vertical: bool = false
+    status: u64 = 0
+    mode: plasma.ToggleMode = .Multiple
+    pressed: [bool;3] = [true,false,false]
+    transport: plasma.RovingFocus = plasma.RovingFocus {}
+    monitor: plasma.RovingFocus = plasma.RovingFocus {}
+}
+
+fn action_link() -> ui.Id { body_id(1).child("surfaces").child("actions") }
+
+fn transport_group(d: ActionDemo) -> plasma.KeyGroup {
+    let root = body_id(1)
+    plasma.KeyGroup { before: root.child("session").child("busy"), after: root.child("selection").child("mode"),
+        axis: if d.vertical { .Vertical } else { .Horizontal } }
+}
+
+fn monitor_group(d: ActionDemo) -> plasma.KeyGroup {
+    let root = body_id(1)
+    plasma.KeyGroup { before: root.child("selection").child("mode"), after: root.child("footer").child("axis"),
+        axis: if d.vertical { .Vertical } else { .Horizontal } }
+}
+
+priv fn transport_items() -> [plasma.ButtonItem;3] {
+    [plasma.ButtonItem { key: "play",label: "Play" },
+     plasma.ButtonItem { key: "record",label: "Record",disabled: true },
+     plasma.ButtonItem { key: "stop",label: "Stop" }]
+}
+
+priv fn monitor_items(d: ActionDemo) -> [plasma.ToggleItem;3] {
+    [plasma.ToggleItem { key: "voice",label: "Voice",pressed: d.pressed[0] },
+     plasma.ToggleItem { key: "music",label: "Music",pressed: d.pressed[1] },
+     plasma.ToggleItem { key: "game",label: "Game",pressed: d.pressed[2] }]
+}
+
+fn transport_targets() -> [plasma.FocusTarget;3] {
+    let root = body_id(1).child("transport")
+    let items = transport_items()
+    let targets = [plasma.FocusTarget { id: ui.Id.none() };3]
+    for i in 0..3u64 {
+        targets[i] = plasma.FocusTarget { id: plasma.button_group_id(root,items[i].key),disabled: items[i].disabled }
+    }
+    targets
+}
+
+fn monitor_targets(d: ActionDemo) -> [plasma.FocusTarget;3] {
+    let root = body_id(1).child("monitor")
+    let items = monitor_items(d)
+    let targets = [plasma.FocusTarget { id: ui.Id.none() };3]
+    for i in 0..3u64 {
+        targets[i] = plasma.FocusTarget { id: plasma.toggle_group_id(root,items[i].key),disabled: items[i].disabled }
+    }
+    targets
+}
+
+priv fn change_mode(mut d: ActionDemo) {
+    if d.mode is .Required { d.mode = .Multiple; return }
+    if d.mode is .Multiple { d.mode = .Optional } else { d.mode = .Required }
+    let found = false
+    for i in 0..3u64 {
+        if found { d.pressed[i] = false }
+        else if d.pressed[i] { found = true }
+    }
+    if !found && d.mode is .Required { d.pressed[0] = true }
+}
+
+fn ActionDemo.handle(mut d: ActionDemo, event: ActionEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(plasma.button_id(body_id(1).child("session").child("save")))
+        }
+        return
+    }
+    match event {
+        .Show => ()
+        .Back => { d = ActionDemo {}; cmds.focus(action_link()) }
+        .Save => if !d.busy { d.status = 1 }
+        .Add => d.status = 2
+        .Busy => d.busy = !d.busy
+        .Axis => d.vertical = !d.vertical
+        .Mode => change_mode(mut d)
+        .Transport(nav) => {
+            let order = transport_targets()
+            let g = transport_group(d)
+            if d.transport.handle(mut cmds,g,order,nav) is .Some(id) {
+                d.status = if id == order[0].id { 3 } else { 4 }
+            }
+        }
+        .Monitor(nav) => {
+            let order = monitor_targets(d)
+            let g = monitor_group(d)
+            if d.monitor.handle(mut cmds,g,order,nav) is .Some(id) {
+                let items = monitor_items(d)
+                for i in 0..3u64 {
+                    if order[i].id == id {
+                        for j in 0..3u64 { d.pressed[j] = plasma.toggle_change(d.mode,items,i,j) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn transport_event(e: plasma.NavEvent) -> Msg { .Actions(.Transport(e)) }
+priv fn monitor_event(e: plasma.NavEvent) -> Msg { .Actions(.Monitor(e)) }
+
+fn actions_example(d: ActionDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let transport = transport_group(d)
+    let monitor = monitor_group(d)
+    let short = d.vertical || p.density is .Compact
+    let row = if short { 36.0f32 } else { 48.0f32 }
+    v.row("heading",ui.Box { h: .Fixed(row),align: .Center }) { mut v =>
+        v.text("title","STUDIO MIX",label)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"back","Back to Button",.Quiet,p,.Actions(.Back))
+    }
+    plasma.rule(mut v,"top",p)
+    v.row("session",ui.Box { h: .Fixed(if short { 46.0 } else { 64.0 }),gap: p.metrics().gap,align: .Center }) { mut v =>
+        let save = plasma.Button { kind: .Primary,size: .Large,focus: .Strong,loading: d.busy,loading_label: "Saving" }
+        save.render(mut v,"save","Save mix",p,.Actions(.Save))
+        let add = plasma.Button { size: .Small }
+        add.icon(mut v,"add","Add channel","+",p,.Actions(.Add))
+        v.space()
+        plasma.button(mut v,"busy",if d.busy { "Finish" } else { "Simulate load" },.Normal,p,.Actions(.Busy))
+        plasma.group_entry(mut v,transport,transport_event)
+    }
+    plasma.rule(mut v,"between",p)
+    v.row("playback",ui.Box { h: .Fixed(if short { 27.0 } else { 40.0 }),align: .Center }) { mut v =>
+        v.text("label","TRANSPORT",label)
+        v.describe_heading()
+        v.space()
+        let value = match d.status { 1 => "Mix saved", 2 => "Channel added", 3 => "Playing", 4 => "Stopped", _ => "Ready" }
+        v.text("result",value,note)
+    }
+    plasma.button_group(mut v,"transport",transport_items(),transport,p,transport_event)
+    v.row("selection",ui.Box { h: .Fixed(row+6.0),align: .Center }) { mut v =>
+        v.text("label","MONITOR",label)
+        v.describe_heading()
+        v.space()
+        let mode = match d.mode { .Multiple => "Multiple", .Optional => "Optional", .Required => "Required" }
+        plasma.button(mut v,"mode",mode,.Normal,p,.Actions(.Mode))
+        plasma.group_entry(mut v,transport,transport_event)
+        plasma.group_entry(mut v,monitor,monitor_event)
+    }
+    plasma.toggle_group(mut v,"monitor",monitor_items(d),monitor,p,monitor_event)
+    v.row("footer",ui.Box { h: .Fixed(row+8.0),align: .Center }) { mut v =>
+        v.text("hint",if d.vertical { "Use Up or Down" } else { "Use Left or Right" },note)
+        v.space()
+        plasma.button(mut v,"axis",if d.vertical { "Horizontal" } else { "Vertical" },.Quiet,p,.Actions(.Axis))
+        plasma.group_entry(mut v,monitor,monitor_event)
+    }
+}

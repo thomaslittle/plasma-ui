@@ -1,0 +1,26 @@
+namespace plasma
+
+@derive(Copy, Eq)
+pub enum SkeletonShape { Line, Circle, Block }
+
+fn loading_bounds(size: ui.Size) -> bool {
+    size.w > 0.0 && size.w <= ui.MAX_LAYOUT_F32 && size.h > 0.0 && size.h <= ui.MAX_LAYOUT_F32
+}
+
+/// A decorative placeholder. Circles use the smaller dimension as diameter.
+/// Pulse only the fill so the surrounding layout stays still.
+pub fn skeleton<Msg>(mut v: ui.View<Msg>, key: str, shape: SkeletonShape, size: ui.Size,
+    phase: f32, reduced: bool, p: Palette) {
+    if !loading_bounds(size) { return }
+    let side = std.num.min<f32>(size.w,size.h)
+    let w = if shape is .Circle { side } else { size.w }
+    let h = if shape is .Circle { side } else { size.h }
+    let radius = if shape is .Block { std.num.min<f32>(p.tokens.corners.control,side*0.5) }
+        else { side*0.5 }
+    let t = if reduced { 0.0f32 } else { ui.clamp01(phase) }
+    let pulse = 4.0*t*(1.0-t)
+    let fill = ui.Color.mix_srgb(ink(p.track),ink(p.text),pulse*0.18)
+    let style = v.style(ui.Style { bg: .Some(fill),radius })
+    v.rect(key,ui.Box { w: .Fixed(w),h: .Fixed(h),style })
+    v.decorative()
+}

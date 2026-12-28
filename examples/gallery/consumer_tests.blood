@@ -299,7 +299,7 @@ test "a session locks the setting row without losing the keyboard choice" {
 
 priv const LONG_NAME: str = "Clavier mécanique sans fil · Édition internationale avec pavé numérique / event123"
 
-// Blood 0.0.24 Access.speak substitutes '?' for non-ASCII bytes. Check the UTF-8
+// Blood 0.0.25 Access.speak substitutes '?' for non-ASCII bytes. Check the UTF-8
 // that the platform adapter actually receives, including the device suffix.
 priv fn full_name(w: ui.Scene<gallery.Msg>, id: ui.Id) -> bool {
     let .Some(node) = w.a11y.node(id) else { return false }

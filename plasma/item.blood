@@ -1,0 +1,68 @@
+namespace plasma
+
+/// Controlled selection with optional square media and a named icon action.
+/// Supply a live image or a fallback glyph. Media repeats the title visually.
+pub struct Item {
+    title: str
+    secondary: str = ""
+    glyph: Option<Glyph> = .None
+    image: ui.ImageId = ui.ImageId.none()
+    action: str = ""
+    symbol: str = "…"
+    selected: bool = false
+    disabled: bool = false
+}
+
+pub fn item_id(root: ui.Id) -> ui.Id { root.child("select").child("control") }
+
+pub fn item_action_id(root: ui.Id) -> ui.Id { button_id(root.child("action")) }
+
+/// A blank title omits the row. A blank action name omits only the trailing target.
+pub fn Item.render<Msg>(item: Item, mut v: ui.View<Msg>, key: str, p: Palette,
+    move select: Msg, move action: Msg) {
+    if key.len == 0 || std.text.trim_start_view(item.title).len() == 0 { return }
+    let m = p.metrics()
+    let fill = if item.disabled { ink(p.background) } else if item.selected { p.selected_fill() } else { ink(p.surface) }
+    let fg = if item.disabled { p.disabled_ink() } else { p.text }
+    let marker = if item.disabled { p.disabled_ink() } else { p.accent }
+    let target = v.style(ui.Style {
+        bg: .Some(fill), hover_bg: .Some(if item.disabled || item.selected { fill } else { ink(p.hover) }),
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
+        pressed_border: .Some(ink(p.focus)), radius: p.tokens.corners.control,
+        color: .Some(ui.Color.clear()), font: ui.Font.sized(0.0,0u8), pad: ui.Insets.zero()
+    })
+    let row = v.open_row(key,ui.Box { gap: m.gap, align: .Center })
+    defer v.end(move row)
+    v.stack("select",ui.Box { w: .Fill }) { mut v =>
+        v.button_box("control",item.title,.Fill,.Fill,target,move select)
+        let flags = if item.selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }
+        v.describe(if item.disabled { flags | ui.DISABLED } else { flags },item.secondary)
+
+        // The wrapped face determines the height of the entire native target.
+        v.row("face",ui.Box { gap: m.gap, min_h: m.detail, align: .Center,
+            pad: ui.Insets.xy(m.gap,m.row_pad) }) { mut v =>
+            v.decorative()
+            let bar = v.style(ui.Style { bg: .Some(if item.selected { ink(marker) } else { ui.Color.clear() }),
+                radius: p.tokens.corners.mark })
+            v.rect("mark",ui.Box { w: .Fixed(3.0), h: .Fixed(m.control), style: bar })
+            if !item.image.is_none() {
+                let tile = v.style(ui.Style { radius: p.tokens.corners.control })
+                v.image_styled("media",ui.Size { w: m.control, h: m.control },item.image,tile)
+            } else if item.glyph is .Some(glyph) {
+                let icon = Icon { glyph, size: m.control, color: .Some(if item.selected { marker } else { fg }) }
+                icon.decorative(mut v,"media",p)
+            }
+            v.col("copy",ui.Box { w: .Fill, gap: m.stack }) { mut v =>
+                let title = type_style(mut v,p.tokens.type_scale.body,ui.FACE_SEMIBOLD,fg)
+                v.text_box("title",item.title,.Fill,.Hug,title)
+                if item.secondary.len > 0 {
+                    let detail = type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,
+                        if item.disabled { fg } else { p.muted })
+                    v.text_box("secondary",item.secondary,.Fill,.Hug,detail)
+                }
+            }
+        }
+    }
+    let button = Button { kind: .Quiet, disabled: item.disabled }
+    button.icon(mut v,"action",item.action,if std.text.trim_start_view(item.symbol).len() == 0 { "…" } else { item.symbol },p,move action)
+}

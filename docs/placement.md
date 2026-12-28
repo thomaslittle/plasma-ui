@@ -89,7 +89,7 @@ The [Orca regression](../scripts/native/theme/stack.py) on the same accessible b
 
 ## Reproduction
 
-Use Blood 0.0.24 and run each command under the shared Blood lock, one at a time. Preserve the preceding release separately before building the candidate. The private window checks write captures into the repository.
+Use the pinned Blood 0.0.25 and run each command under the shared Blood lock, one at a time. Preserve the preceding release separately before building the candidate. The private window checks write captures into the repository.
 
 ```sh
 flock --close "$HOME/.cache/blood-heavy.lock" ./run.sh --test

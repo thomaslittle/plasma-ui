@@ -1,0 +1,132 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct ButtonFixture {
+    compact: bool = false
+    busy: bool = false
+    count: u64 = 0
+}
+
+priv fn variant_draw(s: ButtonFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    let small = plasma.Button { kind: .Quiet, size: .Small }
+    let normal = plasma.Button {}
+    let save = plasma.Button { kind: .Primary, size: .Large, focus: .Strong, loading: s.busy, loading_label: "Saving" }
+    let add = plasma.Button { kind: .Warning, loading: s.busy }
+    let locked = plasma.Button { kind: .Danger, disabled: true }
+    v.col("actions",ui.Box { gap: 4.0, pad: ui.Insets.all(8.0) }) { mut v =>
+        locked.render(mut v,"locked","Delete",p,100u64)
+        small.icon(mut v,"missing","","+",p,100u64)
+        small.icon(mut v,"minus","Remove","-",p,1u64)
+        small.render(mut v,"short","I",p,1u64)
+        normal.render(mut v,"normal","Cancel",p,1u64)
+        save.render(mut v,"save","Save",p,2u64)
+        add.icon(mut v,"add","Add channel","+",p,4u64)
+    }
+}
+
+priv fn variant_hit(mut s: ButtonFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.count += msg
+    move cmds
+}
+
+priv fn variant_target(key: str) -> ui.Id { plasma.button_id(ui.key("actions").child(key)) }
+
+priv fn variant_face(w: ui.Scene<u64>, key: str, expected: str) -> bool {
+    let id = ui.key("actions").child(key).child("face").child("label")
+    let .Some(node) = w.slab.v.decl.find(id) else { return false }
+    let i = node.to_u64()
+    if w.a11y.node(id) is .Some(_) || w.slab.v.decl.text_len[i].to_u64() != expected.len { return false }
+    let at = w.slab.v.decl.text_at[i].to_u64()
+    for j in 0u64..expected.len {
+        if w.slab.v.decl.bytes[at+j] != expected.byte(j) { return false }
+    }
+    true
+}
+
+test "button targets respect density, square glyphs and minimum width" {
+    for compact in [false,true] {
+        let s = ButtonFixture { compact }
+        let w = ui.Scene.new<u64>(320.0,300.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+        let h = if compact { 24.0f32 } else { 28.0f32 }
+        let minus = w.rect_of(variant_target("minus")) ?? ui.Rect.zero()
+        let short = w.rect_of(variant_target("short")) ?? ui.Rect.zero()
+        let normal = w.rect_of(variant_target("normal")) ?? ui.Rect.zero()
+        let save = w.rect_of(variant_target("save")) ?? ui.Rect.zero()
+        let add = w.rect_of(variant_target("add")) ?? ui.Rect.zero()
+        assert minus.h == plasma.MIN_TARGET && minus.w == minus.h
+        assert short.w >= plasma.MIN_TARGET && short.h == minus.h
+        assert normal.h == h && save.h == h+8.0
+        assert add.w == h && add.h == h && variant_face(w,"add","+")
+        assert w.a11y.speak(variant_target("add")) == "Add channel, button"
+        assert w.rect_of(variant_target("missing")) is .None
+        assert w.control(variant_target("missing")) is .None
+    }
+}
+
+test "button focus variants preserve native keyboard and pointer activation" {
+    let s = ButtonFixture {}
+    let w = ui.Scene.new<u64>(320.0,300.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    let save = variant_target("save")
+    let add = variant_target("add")
+    w.input_with(mut s,.Key { key: .Tab },variant_draw,variant_hit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    assert w.focused() == variant_target("minus") && w.focus_visible()
+    assert w.slab.shown.focus_anchor == ui.NO_NODE
+    w.input_with(mut s,.Key { key: .Space },variant_draw,variant_hit)
+    w.input_with(mut s,.Focus(save),variant_draw,variant_hit)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    assert s.count == 1 && w.focused() == save && w.focus_visible()
+    let .Some(node) = w.slab.v.decl.find(save) else { assert false; return }
+    assert w.slab.shown.focus_anchor == node
+    w.input_with(mut s,.Key { key: .Enter },variant_draw,variant_hit)
+    assert s.count == 3
+    let r = w.rect_of(add) ?? ui.Rect.zero()
+    let x = r.x+r.w*0.5
+    let y = r.y+r.h*0.5
+    w.input_with(mut s,.Down { x,y },variant_draw,variant_hit)
+    w.input_with(mut s,.Up { x: 300.0,y },variant_draw,variant_hit)
+    assert s.count == 3
+    w.input_with(mut s,.Down { x,y },variant_draw,variant_hit)
+    w.input_with(mut s,.Up { x,y },variant_draw,variant_hit)
+    assert s.count == 7
+    w.input_with(mut s,.Activate { id: add },variant_draw,variant_hit)
+    assert s.count == 11
+}
+
+test "loading replaces paint, keeps action names and blocks activation until restored" {
+    let s = ButtonFixture {}
+    let w = ui.Scene.new<u64>(320.0,300.0)
+    let sh = ui.FakeShell {}
+    let save = variant_target("save")
+    let add = variant_target("add")
+    let locked = variant_target("locked")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    assert w.a11y.speak(save) == "Save, button" && variant_face(w,"save","Save")
+    s.busy = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    assert w.a11y.speak(save) == "Save, button, Saving, dimmed" && variant_face(w,"save","Saving")
+    assert w.a11y.speak(add) == "Add channel, button, Working, dimmed" && variant_face(w,"add","…")
+    assert w.a11y.speak(locked) == "Delete, button, dimmed"
+    for id in [locked,save,add] {
+        assert w.control(id) is .None
+        let r = w.rect_of(id) ?? ui.Rect.zero()
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },variant_draw,variant_hit)
+        w.input_with(mut s,.Up { x,y },variant_draw,variant_hit)
+        w.input_with(mut s,.Activate { id },variant_draw,variant_hit)
+        assert s.count == 0 && w.focused() != id
+    }
+    s.busy = false
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},variant_draw)
+    assert w.a11y.speak(add) == "Add channel, button" && variant_face(w,"add","+")
+    w.input_with(mut s,.Activate { id: save },variant_draw,variant_hit)
+    assert s.count == 2
+}

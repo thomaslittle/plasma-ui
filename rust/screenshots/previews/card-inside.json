@@ -1,0 +1,23 @@
+[
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Studio",
+    "description": "4 channels  \u00b7  Local workspace"
+  },
+  {
+    "role": "Button",
+    "on_action": [
+      "Click",
+      "Focus"
+    ],
+    "label": "Pin workspace"
+  },
+  {
+    "role": "Group",
+    "label": "Studio"
+  }
+]

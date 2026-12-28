@@ -1,0 +1,82 @@
+namespace gallery.tests
+
+priv struct TextareaFixture {
+    notes: plasma.Textarea
+    size: plasma.TextareaRows
+    compact: bool = false
+}
+
+priv fn draw_textarea(s: TextareaFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: if s.compact { .Compact } else { .Regular } }
+    v.col("form",ui.Box { w: .Fill }) { mut v =>
+        plasma.textarea(mut v,"notes","Notes",s.notes,s.size,p)
+    }
+}
+
+priv fn textarea_on(mut _s: TextareaFixture, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    move cmds
+}
+
+test "textarea routes focused keyboard and committed text across one poll batch" {
+    let .Some(notes) = plasma.Textarea.new(ui.key("draft"),"") else { assert false; return }
+    let s = TextareaFixture { notes: move notes,size: plasma.TextareaRows { rows: 1,max_rows: 2,auto_grow: true } }
+    let w = ui.Scene.new<u64>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("form").child("notes")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+    assert w.a11y.speak(id) == "Notes, text field"
+    let one = w.rect_of(id) ?? ui.Rect.zero()
+    assert one.h >= plasma.MIN_TARGET
+    assert !s.notes.input(mut w,id,.Key { key: .Enter })
+    w.input_with(mut s,.Focus(id),draw_textarea,textarea_on)
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+    assert w.focused() == id
+    assert w.field_route(id) is .Some(route) && route.kind is .MultiLine
+    assert !s.notes.input(mut w,id,.Key { key: .Tab })
+    assert !s.notes.input(mut w,ui.key("other"),.Key { key: .Enter })
+    assert s.notes.input(mut w,id,.Key { key: .Char { ch: 65 } })
+    assert s.notes.input(mut w,id,.Key { key: .Enter })
+    assert s.notes.input(mut w,id,.Commit { text: "Zoë" })
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+    assert w.focused() == id && editor_bytes(w,id,"A\nZoë")
+    let two = w.rect_of(id) ?? ui.Rect.zero()
+    assert two.h > one.h
+    assert s.notes.input(mut w,id,.Key { key: .Backspace })
+    assert s.notes.input(mut w,id,.Commit { text: "\nB\nC" })
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+    assert w.a11y.speak(id) == "Notes, text field, A\nZo\nB\nC"
+    let capped = w.rect_of(id) ?? ui.Rect.zero()
+    assert capped.h == two.h
+    for _ in 0u64..7 {
+        assert s.notes.input(mut w,id,.Key { key: .Backspace })
+    }
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+    assert w.a11y.speak(id) == "Notes, text field, A"
+    let shrunk = w.rect_of(id) ?? ui.Rect.zero()
+    assert shrunk.h == one.h && w.focused() == id
+}
+
+test "textarea controlled rows clamp both ends and retain text across density changes" {
+    let .Some(notes) = plasma.Textarea.new(ui.key("draft"),"One\nTwo\nThree") else { assert false; return }
+    let s = TextareaFixture { notes: move notes,size: plasma.TextareaRows { rows: 0,min_rows: 2,max_rows: 4 } }
+    let w = ui.Scene.new<u64>(320.0,240.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("form").child("notes")
+    let regular: f32 = 0.0
+    for compact in [false,true] {
+        s.compact = compact
+        let heights = [0.0f32; 4]
+        let requests = [0u64,2u64,4u64,99u64]
+        for i in 0u64..4 {
+            s.size.rows = requests[i]
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_textarea)
+            let r = w.rect_of(id) ?? ui.Rect.zero()
+            heights[i] = r.h
+            assert w.a11y.speak(id) == "Notes, text field, One\nTwo\nThree"
+        }
+        assert heights[0] > 0.0 && heights[0] == heights[1]
+        assert heights[2] > heights[1] && heights[3] == heights[2]
+        if compact { assert heights[2] < regular } else { regular = heights[2] }
+    }
+}

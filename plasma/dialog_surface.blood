@@ -1,0 +1,21 @@
+namespace plasma
+
+/// A named modal with caller-owned placement, panel decoration and contents.
+/// Provide a visible title and a way out in the callback. The panel and
+/// backdrop keep the same modal barriers and identity as Dialog.render.
+pub fn Dialog.surface<Msg>(d: Dialog, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, layout: PortalLayout, box: ui.Box, send: |DismissRequest| -> Msg,
+    content: |mut ui.View<Msg>, move DismissableLayer| -> ()) -> bool {
+    if d.title.len == 0 || !portal.accepts_panel(v,root,key,true) { return false }
+    let layer = DismissableLayer.modal(portal.owner)
+    let scrim = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
+    let panel = v.style(ui.Style { overlay: true, blocks_input: true, ..v.lookup_style(box.style) })
+    let outer = v.open_col(key,ui.Box { style: scrim, h: .Fill, snap: true,
+        align: layout.align, justify: layout.justify, pad: layout.pad })
+    defer v.end(move outer)
+    let inner = v.open_col("panel",ui.Box { style: panel, ..box })
+    defer v.end(move inner)
+    name_focus_panel(mut v,d.title,send(layer.request(.Escape)))
+    content(mut v,move layer)
+    true
+}

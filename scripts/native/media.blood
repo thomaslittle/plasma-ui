@@ -1,0 +1,42 @@
+namespace gallery
+
+// Dispatch real application messages, apply focus commands and commit the
+// scene offscreen. This excludes native input routing, readers and the GPU.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        for variant in 0..3u64 {
+            let s = State { page: 9,media: MediaDemo { active: true } }
+            s.artwork.cover = plasma.ImageSource { id: ui.ImageId { raw: 1 },width: 480.0,height: 216.0 }
+            s.artwork.artist = ui.ImageId { raw: 2 }
+            let w = ui.Scene.new<Msg>(820.0,486.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw)
+            let count = 1200u64
+            let blocks = 0u64
+            let bytes = 0u64
+            let start = 0u64
+            for i in 0..(60+count) {
+                if i == 60 {
+                    blocks = std.perf.heap_allocs()
+                    bytes = std.perf.heap_bytes()
+                    start = std.perf.now_ns()
+                }
+                let msg: Msg = match variant {
+                    0 => Msg.Media(.Reverse)
+                    1 => Msg.Media(.Expand)
+                    _ => if i%5 < 2 { Msg.Media(.Fit) } else { Msg.Media(.Cycle) }
+                }
+                ui.dispatch_with(mut w,mut s,move msg,draw,on)
+                if w.step_with(s,mut sh,ui.OutlineText {},draw) is .Idle { return 2 }
+            }
+            let ns = (std.perf.now_ns()-start)/count
+            let calls = std.perf.heap_allocs()-blocks
+            let size = std.perf.heap_bytes()-bytes
+            let path = match variant { 0 => "icons", 1 => "avatars", _ => "images" }
+            std.sys.Stdio.eprintln("path=${path} updates=${count} allocs=${calls} bytes=${size} ns/update=${ns}")
+            if s.media.reverse || s.media.expanded || s.media.contain || !(s.media.state is .Ready) { return 3 }
+            if calls != 0 || size != 0 { return 1 }
+        }
+    }
+    0
+}

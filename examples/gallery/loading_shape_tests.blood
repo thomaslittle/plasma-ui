@@ -1,0 +1,124 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct LoadingShapeFixture {
+    theme: plasma.Theme = plasma.Theme {}
+    phase: f32 = 0.0
+    reduced: bool = false
+    named: bool = true
+    width: f32 = 80.0
+}
+
+priv fn draw_loading_shapes(s: LoadingShapeFixture, mut v: ui.View<u64>) {
+    let p = s.theme.palette()
+    let size = ui.Size { w: s.width,h: 12.0 }
+    v.col("work",ui.Box.fill()) { mut v =>
+        plasma.spinner(mut v,"busy",s.phase,s.reduced,p,if s.named { "Fetching tracks" } else { "  " })
+        plasma.skeleton(mut v,"line",.Line,size,s.phase,s.reduced,p)
+        plasma.skeleton(mut v,"avatar",.Circle,size,s.phase,s.reduced,p)
+        plasma.skeleton(mut v,"block",.Block,size,s.phase,s.reduced,p)
+        plasma.shimmer(mut v,"shine",size,s.phase,s.reduced,p)
+    }
+}
+
+test "only named spinners expose a busy mark and no loading shape schedules work" {
+    let w = ui.Scene.new<u64>(200.0,160.0)
+    let sh = ui.FakeShell {}
+    let root = ui.key("work")
+    let busy = root.child("busy")
+    for named in [true,false,true] {
+        w.invalidate()
+        let _ = w.step_with(LoadingShapeFixture { named },mut sh,ui.OutlineText {},draw_loading_shapes)
+        let .Some(ix) = w.slab.v.decl.find(busy) else { assert false; return }
+        let marks = 0u64
+        for m in w.slab.v.decl.marks.view_of() {
+            assert m.extra != ui.engine.MARK_RANGE && m.extra != ui.engine.MARK_LIVE_POLITE
+            if m.extra == plasma.MARK_SPINNER {
+                assert m.node == ix
+                marks = marks+1
+            }
+        }
+        if named {
+            assert marks == 1 && w.a11y.speak(busy) == "Fetching tracks, image"
+        } else {
+            assert marks == 0 && w.a11y.node(busy) is .None
+        }
+        assert w.control(busy) is .None
+        for id in [root.child("line"),root.child("avatar"),root.child("block"),root.child("shine")] {
+            assert w.a11y.node(id) is .None && w.control(id) is .None
+        }
+        assert !w.wants_frame() && w.next_deadline_ns() is .None
+    }
+}
+
+test "loading geometry and ink follow scoped theme and motion without layout changes" {
+    let w = ui.Scene.new<u64>(200.0,160.0)
+    let sh = ui.FakeShell {}
+    let root = ui.key("work")
+    for mode in [plasma.ThemeMode.Dark,.Light,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let theme = plasma.Theme { mode,density }
+            let p = theme.palette()
+            let side = if density is .Compact { 16.0f32 } else { 20.0f32 }
+            for reduced in [false,true] {
+                let s = LoadingShapeFixture { theme,phase: 0.5,reduced }
+                w.invalidate()
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_loading_shapes)
+                assert w.rect_of(root.child("busy")) is .Some(r) && r.w == side && r.h == side
+                let arc = w.slab.v.decl.strokes[0u64]
+                let a = std.simd.f32x4.to_array(arc.ctrl)
+                let b = std.simd.f32x4.to_array(arc.end_w)
+                let color = std.simd.f16x4.to_array(arc.ink)
+                assert (color[0].to_f32()-plasma.ink(p.accent).r).abs() < 0.001
+                assert a[0] == side*0.5 && a[1] == a[0] && b[0]+b[2] < a[0]
+                assert (a[3]-a[2]-4.712389).abs() < 0.001
+                if reduced { assert a[2] < 0.0 } else { assert a[2] > 0.0 }
+                let fill = ui.Color.mix_srgb(plasma.ink(p.track),plasma.ink(p.text),if reduced { 0.0 } else { 0.18 })
+                for id in [root.child("line"),root.child("avatar"),root.child("block")] {
+                    let .Some(rect) = w.rect_of(id) else { assert false; return }
+                    let .Some(ix) = w.slab.v.decl.find(id) else { assert false; return }
+                    let style = w.slab.v.decl.style_of(ix.to_u64())
+                    let width = if id == root.child("avatar") { 12.0f32 } else { 80.0f32 }
+                    let radius = if id == root.child("block") { p.tokens.corners.control } else { 6.0f32 }
+                    assert rect.w == width && rect.h == 12.0
+                    assert style.bg == .Some(fill) && style.radius == radius
+                }
+            }
+        }
+    }
+}
+
+test "shimmer enters and exits inside its bounds and reduced motion keeps only the base" {
+    let w = ui.Scene.new<u64>(200.0,160.0)
+    let sh = ui.FakeShell {}
+    for width in [2.0f32,160.0] {
+        for reduced in [false,true] {
+            for phase in [-1.0f32,0.0,0.1,0.5,0.9,1.0,2.0,std.f32.NAN] {
+                let s = LoadingShapeFixture { width,phase,reduced }
+                w.invalidate()
+                let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_loading_shapes)
+                let rec = w.slab.v.decl.canvases[1u64]
+                assert rec.pure && !rec.drifts && rec.dropped == 0
+                let count = rec.to-rec.from
+                if !reduced && phase > 0.0 && phase < 1.0 {
+                    assert count > 1 && count <= 9
+                } else { assert count == 1 }
+                for i in rec.from.to_u64()..rec.to.to_u64() {
+                    let st = w.slab.v.decl.strokes[i]
+                    let a = std.simd.f32x4.to_array(st.ctrl)
+                    let b = std.simd.f32x4.to_array(st.end_w)
+                    assert a[0] >= 0.0 && a[0] < b[0] && b[0] <= width
+                    assert a[1] == 6.0 && b[1] == 6.0 && b[2] == 6.0
+                    if i == rec.from.to_u64() { assert a[0] == 0.0 && b[0] == width }
+                    else if phase == 0.5 { assert a[0]+b[0] == width }
+                }
+            }
+        }
+    }
+    for width in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+        w.invalidate()
+        let _ = w.step_with(LoadingShapeFixture { width },mut sh,ui.OutlineText {},draw_loading_shapes)
+        assert w.rect_of(ui.key("work").child("shine")) is .None
+        assert w.rect_of(ui.key("work").child("line")) is .None
+    }
+}

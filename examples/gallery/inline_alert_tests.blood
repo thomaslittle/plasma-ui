@@ -1,0 +1,143 @@
+namespace gallery.tests
+
+priv struct InlineAlertFixture {
+    alert: plasma.InlineAlert
+    density: plasma.Density = .Regular
+    visible: bool = true
+    hits: u64 = 0
+}
+
+priv fn draw_inline_alert(s: InlineAlertFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { density: s.density }
+    v.col("form",ui.Box {}) { mut v =>
+        plasma.button(mut v,"before","Save",.Normal,p,4u64)
+        if s.visible { s.alert.render(mut v,"alert",p,1u64,2u64) }
+        plasma.button(mut v,"after","Continue",.Normal,p,8u64)
+    }
+}
+
+priv fn inline_alert_hit(mut s: InlineAlertFixture, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s.hits += msg
+    move cmds
+}
+
+test "inline alert announcements follow explicit policy independently of visual tone" {
+    let live = plasma.Announcements.new()
+    let a = plasma.InlineAlert { title: "Offline", body: "Check the cable.", tone: .Error }
+    let (initial,empty) = a.feedback()
+    assert empty.len == 0 && live.observe(initial,empty) is .Silent
+    a.announcement = .Polite
+    let (kind,text) = a.feedback()
+    assert text == "Offline\nCheck the cable."
+    assert live.observe(kind,text) is .Polite
+    assert live.observe(kind,text) is .Silent
+    a.tone = .Info
+    a.announcement = .Assertive
+    let (urgent,message) = a.feedback()
+    assert message == text && live.observe(urgent,message) is .Assertive
+    a.announcement = .Silent
+    let (silent,clear) = a.feedback()
+    assert live.observe(silent,clear) is .Silent
+    assert live.observe(urgent,message) is .Assertive
+}
+
+test "inline alert wraps both lines of copy above contained targets at 285 pixels" {
+    let root = ui.key("form").child("alert")
+    let copy = root.child("copy")
+    for density in [plasma.Density.Regular,.Compact] {
+        for tone in [plasma.Tone.Info,.Success,.Warning,.Error] {
+            let s = InlineAlertFixture { density, alert: plasma.InlineAlert {
+                title: "The selected audio interface is no longer available for this recording",
+                body: "Reconnect the device and check the input settings before continuing the session.",
+                tone, action: "Retry", dismiss: "Dismiss"
+            } }
+            let w = ui.Scene.new<u64>(285.0,520.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+            let panel = w.rect_of(root) ?? ui.Rect.zero()
+            let title = w.rect_of(copy.child("title")) ?? ui.Rect.zero()
+            let body = w.rect_of(copy.child("body")) ?? ui.Rect.zero()
+            let action = w.rect_of(plasma.inline_alert_action_id(root)) ?? ui.Rect.zero()
+            let dismiss = w.rect_of(plasma.inline_alert_dismiss_id(root)) ?? ui.Rect.zero()
+            assert panel.x >= 0.0 && panel.right() <= 285.0 && panel.bottom() <= 520.0
+            assert title.h > 20.0 && body.h > 20.0 && title.bottom() <= body.y
+            assert body.bottom() <= action.y && action.y == dismiss.y && action.right() < dismiss.x
+            for r in [title,body,action,dismiss] {
+                assert r.x >= panel.x && r.right() <= panel.right()
+                assert r.y >= panel.y && r.bottom() <= panel.bottom()
+            }
+            for r in [action,dismiss] { assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET }
+        }
+    }
+}
+
+test "inserting an inline alert preserves focus and Tab leaves it in either direction" {
+    let form = ui.key("form")
+    let root = form.child("alert")
+    let action = plasma.inline_alert_action_id(root)
+    let dismiss = plasma.inline_alert_dismiss_id(root)
+    let s = InlineAlertFixture { visible: false, alert: plasma.InlineAlert {
+        title: "Offline", body: "Reconnect.", action: "Retry", dismiss: "Close", announcement: .Assertive
+    } }
+    let w = ui.Scene.new<u64>(285.0,360.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    w.input_with(mut s,.Key { key: .Tab },draw_inline_alert,inline_alert_hit)
+    assert w.focused() == form.child("before")
+    s.visible = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    assert w.focused() == form.child("before") && w.focus_visible()
+    assert w.a11y.speak(root.child("copy").child("title")) == "Offline, heading"
+    assert w.a11y.speak(root.child("copy").child("body")) == "Reconnect., text"
+    w.input_with(mut s,.Key { key: .Tab },draw_inline_alert,inline_alert_hit)
+    assert w.focused() == action && w.focus_visible()
+    w.input_with(mut s,.Key { key: .Enter },draw_inline_alert,inline_alert_hit)
+    assert s.hits == 1
+    w.input_with(mut s,.Key { key: .Tab },draw_inline_alert,inline_alert_hit)
+    assert w.focused() == dismiss && w.focus_visible()
+    w.input_with(mut s,.Key { key: .Space },draw_inline_alert,inline_alert_hit)
+    assert s.hits == 3
+    w.input_with(mut s,.Key { key: .Tab },draw_inline_alert,inline_alert_hit)
+    assert w.focused() == form.child("after")
+    for id in [dismiss,action,form.child("before")] {
+        w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods { shift: true } },draw_inline_alert,inline_alert_hit)
+        assert w.focused() == id
+    }
+}
+
+test "disabled inline alert buttons reject activation and blank labels remove targets independently" {
+    let form = ui.key("form")
+    let root = form.child("alert")
+    let action = plasma.inline_alert_action_id(root)
+    let dismiss = plasma.inline_alert_dismiss_id(root)
+    let s = InlineAlertFixture { alert: plasma.InlineAlert {
+        title: "Offline", body: "Reconnect.", action: "Retry", dismiss: "Close", disabled: true
+    } }
+    let w = ui.Scene.new<u64>(285.0,360.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    assert w.a11y.speak(action) == "Retry, button, dimmed"
+    assert w.a11y.speak(dismiss) == "Close, button, dimmed"
+    for id in [action,dismiss] {
+        assert w.control(id) is .None
+        w.input_with(mut s,.Activate { id },draw_inline_alert,inline_alert_hit)
+    }
+    assert s.hits == 0
+    for _ in 0..2u64 { w.input_with(mut s,.Key { key: .Tab },draw_inline_alert,inline_alert_hit) }
+    assert w.focused() == form.child("after")
+    s.alert.disabled = false
+    s.alert.action = " "
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    assert w.a11y.node(action) is .None && w.a11y.speak(dismiss) == "Close, button"
+    s.alert.action = "Retry"
+    s.alert.dismiss = ""
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    assert w.a11y.node(dismiss) is .None && w.a11y.speak(action) == "Retry, button"
+    s.alert.action = ""
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_inline_alert)
+    assert w.rect_of(root.child("actions")) is .None && w.focused() == form.child("after")
+}

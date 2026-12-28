@@ -1,0 +1,96 @@
+namespace plasma
+
+/// Controlled edge modal. The application owns the lifetime, focus order and
+/// data. Mount in the active Layer plane with a Portal and a short visible
+/// title. Start and End are logical inline edges; Above and Below never mirror.
+pub struct Sheet {
+    title: str
+    description: str = ""
+    edge: Edge = .End
+    size: f32 = 360.0
+    direction: ui.Direction = .Inherit
+    outside: bool = true
+    escape: bool = true
+}
+
+/// Header and Close stay fixed above the one scrolling body.
+pub fn sheet_body(owner: ui.Id) -> ui.Id { owner.child("panel").child("body") }
+
+@budget(max_heap_allocs: 0)
+priv fn sheet_limit(preferred: f32, fallback: f32, extent: f32) -> f32 {
+    let want = if preferred > 0.0 && std.f32.is_finite(preferred) { preferred } else { fallback }
+    std.num.min<f32>(std.num.max<f32>(1.0,ui.nonneg_f32(extent)),std.num.max<f32>(1.0,want))
+}
+
+/// Physical panel bounds inside a viewport. Size is the thickness for the
+/// chosen edge. Invalid or oversize values clamp to the viewport.
+@budget(max_heap_allocs: 0)
+pub fn sheet_bounds(edge: Edge, direction: ui.Direction, viewport: ui.Rect, size: f32) -> ui.Rect {
+    let w = ui.nonneg_f32(viewport.w)
+    let h = ui.nonneg_f32(viewport.h)
+    if !(w > 0.0 && h > 0.0) { return ui.Rect.zero() }
+    let thickness = sheet_limit(size,360.0,if edge is .Above || edge is .Below { h } else { w })
+    if edge is .Above { return ui.Rect.new(viewport.x,viewport.y,w,thickness) }
+    if edge is .Below { return ui.Rect.new(viewport.x,viewport.y+h-thickness,w,thickness) }
+    let rtl = direction is .RightToLeft
+    let start = if rtl { viewport.x+w-thickness } else { viewport.x }
+    let end = if rtl { viewport.x } else { viewport.x+w-thickness }
+    ui.Rect.new(if edge is .Start { start } else { end },viewport.y,thickness,h)
+}
+
+/// Validate the current layer and policy. Explicit Close is always available.
+pub fn Sheet.dismiss<Msg>(s: Sheet, mut root: RootView, mut cmds: ui.Cmds<Msg>,
+    request: DismissRequest, parent: [FocusTarget]) -> bool {
+    if root.depth() == 0 || (request.reason is .Outside && !s.outside) ||
+        (request.reason is .Escape && !s.escape) { return false }
+    root.dismiss_layer(mut cmds,request,parent)
+}
+
+/// Render in the active Layer plane after the persistent origin. Recompute
+/// the viewport bounds each frame. A missing title or unusable portal draws
+/// nothing and does not mutate state.
+pub fn Sheet.render<Msg>(s: Sheet, mut v: ui.View<Msg>, root: RootView, portal: Portal, key: str,
+    p: Palette, words: Labels, send: |DismissRequest| -> Msg, body: |mut ui.View<Msg>| -> ()) -> bool {
+    if s.title.len == 0 || !portal.accepts_panel(v,root,key,true) { return false }
+    let layer = DismissableLayer.modal(portal.owner)
+    let dir = if s.direction is .Inherit { reading_direction(v) } else { s.direction }
+    let bounds = sheet_bounds(s.edge,dir,ui.Rect.new(0.0,0.0,v.width(),v.height()),s.size)
+    if !(bounds.w > 0.0 && bounds.h > 0.0) { return false }
+    let scrim = v.style(ui.Style { overlay: true,blocks_input: true,direction: .LeftToRight,
+        bg: .Some(ui.Color.srgb(0,0,0,p.tokens.elevation.scrim)) })
+    let panel = v.style(p.tokens.elevation.dialog.apply(ui.Style { overlay: true,blocks_input: true,
+        direction: dir,bg: .Some(ink(p.surface)),radius: p.tokens.corners.dialog,
+        border_w: p.tokens.interaction.stroke,border: .Some(ink(p.outline)) }))
+    let outer = v.open_col(key,ui.Box { style: scrim,h: .Fill,snap: true,
+        pad: ui.Insets { left: bounds.x,top: bounds.y } })
+    defer v.end(move outer)
+    let surface = v.open_col("panel",ui.Box { style: panel,w: .Fixed(bounds.w),h: .Fixed(bounds.h),
+        pad: ui.Insets.all(p.tokens.space.panel),gap: p.metrics().panel_gap })
+    defer v.end(move surface)
+    name_focus_panel(mut v,s.title,send(layer.request(.Escape)))
+    words.focus_header(mut v,s.title,p,send(layer.request(.Close)))
+    if s.description.len != 0 {
+        let hint = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+        v.text_box("sheet-description",s.description,.Fill,.Hug,hint)
+    }
+    let viewport = v.open_scroll("body",ui.Box { h: .Fill,gap: p.metrics().panel_gap,pad: ui.Insets.all(3.0) })
+    defer v.end(move viewport)
+    body(mut v)
+    true
+}
+
+/// Call once on an initial focus or resize, not on every paint.
+pub fn sheet_reveal<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope) -> bool {
+    dialog_reveal(mut scene,root,owner)
+}
+
+pub fn sheet_page<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope, up: bool) -> bool {
+    dialog_page(mut scene,root,owner,up)
+}
+
+/// Supply the complete action order including Close. Dispatch the returned
+/// ID with cmds.focus in the same event before native Tab routing.
+pub fn sheet_tab<Msg>(mut scene: ui.Scene<Msg>, root: RootView, owner: FocusScope,
+    order: [FocusTarget], reverse: bool) -> Option<ui.Id> {
+    dialog_tab(mut scene,root,owner,order,reverse)
+}

@@ -1,0 +1,51 @@
+namespace gallery
+
+test "a shared phase coalesces missed frames, wraps and cancels on reduction" {
+    let clock = plasma.LoadingClock.new()
+    assert clock.wakeup() is .Idle && clock.phase() == 0.0
+    assert !clock.advance(true,100)
+    assert !clock.advance(true,40_000_099)
+    assert clock.advance(true,40_000_100) && clock.phase() > 0.0
+    assert clock.advance(true,3_000_000_100) && clock.phase() == 0.5
+    assert !clock.advance(true,4_200_000_100)
+    assert clock.advance(false,4_300_000_100)
+    assert clock.phase() == 0.0 && clock.wakeup() is .Idle
+    assert !clock.advance(true,std.u64.MAX) && clock.wakeup() is .Idle
+}
+
+test "failed import re-arms announcements, restores focus and ignores stale completions" {
+    let s = State { page: 9 }
+    let w = ui.Scene.new<Msg>(480.0,470.0)
+    let live = plasma.Announcements.new()
+    action_step(mut w,s)
+    w.input_with(mut s,.Activate { id: loading_link() },draw,on)
+    action_step(mut w,s)
+    assert s.loading.active && w.focused() == loading_button()
+    for event in [LoadingEvent.Start,.Retry] {
+        ui.dispatch_with(mut w,mut s,.Loading(event),draw,on)
+        action_step(mut w,s)
+        assert s.loading.step is .Scan && w.focused() == loading_button()
+        let (kind,msg) = s.feedback()
+        assert live.observe(kind,msg) is .Polite
+        let _ = s.loading.advance(10)
+        assert s.loading.advance(40_000_010)
+        ui.dispatch_with(mut w,mut s,.Loading(.Fail),draw,on)
+        action_step(mut w,s)
+        assert s.loading.clock.wakeup() is .Idle
+        assert w.focused() == plasma.inline_alert_action_id(loading_alert())
+        let (error,detail) = s.feedback()
+        assert live.observe(error,detail) is .Assertive
+        assert live.observe(error,detail) is .Silent
+        ui.dispatch_with(mut w,mut s,.Loading(.Finish),draw,on)
+        assert s.loading.step is .Failed
+    }
+    w.input_with(mut s,.Activate { id: plasma.inline_alert_dismiss_id(loading_alert()) },draw,on)
+    action_step(mut w,s)
+    assert s.loading.step is .Ready && w.focused() == loading_button()
+    ui.dispatch_with(mut w,mut s,.Loading(.Start),draw,on)
+    let _ = s.loading.advance(10)
+    ui.dispatch_with(mut w,mut s,.Loading(.Reduce),draw,on)
+    assert !s.loading.advance(80_000_000) && s.loading.clock.wakeup() is .Idle
+    ui.dispatch_with(mut w,mut s,.Page(2),draw,on)
+    assert !s.loading.active && s.loading.clock.wakeup() is .Idle
+}

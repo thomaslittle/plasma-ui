@@ -1,0 +1,30 @@
+namespace plasma
+
+/// Keys are stable and unique within a list. Empty terms or values omit the pair.
+pub struct Description {
+    key: str
+    term: str
+    value: str
+}
+
+/// The caller supplies the inner width available to the list. Preserve source
+/// order and both text IDs across the breakpoint. Both columns wrap.
+pub fn description_list<Msg>(mut v: ui.View<Msg>, key: str, entries: [Description],
+    width: f32, p: Palette, term_width: f32 = 112.0, value_min: f32 = 160.0) {
+    let space = Container.new(width)
+    if key.len == 0 || space.width() == 0.0 { return }
+    let metrics = p.metrics()
+    let wide = term_width > 0.0 && value_min > 0.0 && space.fits(term_width+metrics.gap+value_min)
+    let term = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.muted)
+    let value = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    v.col(key,ui.Box { gap: metrics.stack }) { mut v =>
+        for entry in entries {
+            if entry.key.len == 0 || entry.term.trim_view().len() == 0 || entry.value.trim_view().len() == 0 { continue }
+            let group = if wide { v.open_row(entry.key,ui.Box { gap: metrics.gap }) }
+                else { v.open_col(entry.key,ui.Box { gap: p.tokens.space.mini }) }
+            v.text_box("description-term",entry.term,if wide { .Fixed(term_width) } else { .Fill },.Hug,term)
+            v.text_box("description-value",entry.value,.Fill,.Hug,value)
+            v.end(move group)
+        }
+    }
+}

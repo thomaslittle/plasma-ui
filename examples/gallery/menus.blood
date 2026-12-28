@@ -78,12 +78,12 @@ fn MenusDemo.handle(mut demo: MenusDemo, mut root: plasma.RootView, scale: f32, 
         .Row(i) => { demo.note = "Opened "; demo.note.push(note_names()[i%3]) }
         .Send(which,row,action) => {
             if !demo.active { return }
-            if action is .Show(_) { demo.open = which; demo.row = row }
             let entries = menu_entries(demo,which)
             let parent = [plasma.FocusTarget { id: menu_opener(which,row) }]
             let menu = gallery_menu(which,row,scale)
             let picked = menu.handle(mut demo.state,mut root,mut cmds,entries.view_of(),action,parent,false,
                 { ev => .Menus(.Send(which,row,ev)) })
+            if action is .Show(_) && menu.is_open(demo.state,root) { demo.open = which; demo.row = row }
             if picked is .Some(i) {
                 if which == EDIT && i == 3 { demo.wrap = !demo.wrap }
                 if which == EDIT && i > 11 { demo.sort = i-12 }

@@ -1,0 +1,99 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv struct IconFixture {
+    icon: plasma.Icon
+    text: u32 = 0xffffff
+    decorative: bool = false
+    blank: bool = false
+}
+
+priv fn draw_icon_fixture(s: IconFixture, mut v: ui.View<u64>) {
+    let p = plasma.Palette { text: s.text }
+    v.row("icons",ui.Box {}) { mut v =>
+        if s.decorative { s.icon.decorative(mut v,"item",p) }
+        else { s.icon.named(mut v,"item",if s.blank { "   " } else { "Recording" },p) }
+    }
+}
+
+test "icon size falls back for invalid input and clamps finite positive extremes" {
+    let w = ui.Scene.new<u64>(600.0,600.0)
+    let sh = ui.FakeShell {}
+    let sizes = [0.0f32,-1.0,std.f32.from_bits(0x7fc00000u32),std.f32.from_bits(0x7f800000u32),1.0,19.5,900.0]
+    let expected = [16.0f32,16.0,16.0,16.0,8.0,19.5,512.0]
+    for i in 0..7u64 {
+        let s = IconFixture { icon: plasma.Icon { glyph: .Camera, size: sizes[i] } }
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_icon_fixture)
+        let r = w.rect_of(ui.key("icons").child("item")) ?? ui.Rect.zero()
+        assert r.w == expected[i] && r.h == expected[i]
+    }
+}
+
+test "glyph strokes stay inside their square including caps and scale without drift" {
+    let w = ui.Scene.new<u64>(100.0,100.0)
+    let sh = ui.FakeShell {}
+    for glyph in [plasma.Glyph.Camera,.Mic,.Music,.Headphones,.Arrow,.Check,.Close,.Alert,.Monitor,.Sliders] {
+        for size in [8.0f32,16.0,48.0] {
+            let s = IconFixture { icon: plasma.Icon { glyph, size } }
+            w.invalidate()
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_icon_fixture)
+            assert w.slab.v.decl.canvases.len() == 1
+            let rec = w.slab.v.decl.canvases[0u64]
+            assert rec.pure && !rec.drifts && rec.dropped == 0 && rec.to > rec.from
+            for i in rec.from.to_u64()..rec.to.to_u64() {
+                let st = w.slab.v.decl.strokes[i]
+                let a = std.simd.f32x4.to_array(st.ctrl)
+                let b = std.simd.f32x4.to_array(st.end_w)
+                let half = b[2]
+                assert (half-0.65*size/16.0).abs() < 0.001
+                if std.simd.u32x4.to_array(st.meta)[3] == ui.engine.STROKE_ARC {
+                    let outer = b[0]+half
+                    assert b[0] > 0.0 && a[0] >= outer && a[0]+outer <= size
+                    assert a[1] >= outer && a[1]+outer <= size
+                } else {
+                    assert a[0] >= half && a[0]+half <= size && a[1] >= half && a[1]+half <= size
+                    assert b[0] >= half && b[0]+half <= size && b[1] >= half && b[1]+half <= size
+                }
+            }
+        }
+    }
+}
+
+test "redrawing an icon replaces ink and semantics and mirrors only directional art" {
+    let s = IconFixture { icon: plasma.Icon { glyph: .Arrow }, text: 0xff0000 }
+    let w = ui.Scene.new<u64>(100.0,100.0)
+    let sh = ui.FakeShell {}
+    let id = ui.key("icons").child("item")
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_icon_fixture)
+    assert w.a11y.speak(id) == "Recording, image" && w.control(id) is .None
+    let first = w.slab.v.decl.strokes[0u64]
+    assert std.simd.f32x4.to_array(first.end_w)[0] == 14.0
+    assert std.simd.f16x4.to_array(first.ink)[0].to_f32() == 1.0
+
+    s.icon.rtl = true
+    s.text = 0x00ff00
+    s.blank = true
+    w.invalidate()
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_icon_fixture)
+    let second = w.slab.v.decl.strokes[0u64]
+    assert std.simd.f32x4.to_array(second.end_w)[0] == 2.0
+    let green = std.simd.f16x4.to_array(second.ink)
+    assert green[0].to_f32() == 0.0 && green[1].to_f32() == 1.0
+    assert w.a11y.node(id) is .None && w.control(id) is .None
+
+    s.decorative = true
+    s.icon.glyph = .Music
+    s.icon.color = .Some(0x0000ff)
+    for rtl in [false,true] {
+        s.icon.rtl = rtl
+        w.invalidate()
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},draw_icon_fixture)
+        let note = w.slab.v.decl.strokes[0u64]
+        assert std.simd.f32x4.to_array(note.ctrl)[0] == 3.5
+        let blue = std.simd.f16x4.to_array(note.ink)
+        assert blue[1].to_f32() == 0.0 && blue[2].to_f32() == 1.0
+        assert w.a11y.node(id) is .None && w.control(id) is .None
+        assert !w.wants_frame() && w.next_deadline_ns() is .None
+    }
+}

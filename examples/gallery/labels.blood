@@ -1,0 +1,124 @@
+namespace gallery
+
+@derive(Copy)
+pub enum LabelEvent { Show, Back, Read, Voice, Remove, Restore, Music, Details, Return }
+
+@derive(Copy)
+pub struct LabelDemo {
+    active: bool = false
+    read: bool = false
+    voice: bool = true
+    removed: bool = false
+    music: bool = false
+    details: bool = false
+    visited: bool = false
+}
+
+fn labels_link() -> ui.Id {
+    ui.key("shell").child("root").child("workspace").child("pane").child("header").child("labels")
+}
+
+fn LabelDemo.handle(mut d: LabelDemo, event: LabelEvent, mut cmds: ui.Cmds<Msg>) {
+    let root = body_id(6)
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(root.child("inbox").child("read"))
+        }
+        return
+    }
+    if event is .Back {
+        d = LabelDemo {}
+        cmds.focus(labels_link())
+        return
+    }
+    if d.details {
+        if event is .Return {
+            d.details = false
+            cmds.focus(plasma.link_id(root.child("links").child("notes")))
+        }
+        return
+    }
+    let tags = root.child("tags")
+    match event {
+        .Read => d.read = !d.read
+        .Voice => if !d.removed { d.voice = !d.voice }
+        .Remove => if !d.removed {
+            d.removed = true
+            d.voice = false
+            cmds.focus(plasma.tag_id(tags.child("music")))
+        }
+        .Restore => if d.removed {
+            d.removed = false
+            cmds.focus(plasma.tag_id(tags.child("voice")))
+        }
+        .Music => d.music = !d.music
+        .Details => {
+            d.details = true
+            d.visited = true
+            cmds.focus(plasma.link_id(root.child("return")))
+        }
+        .Show | .Back | .Return => ()
+    }
+}
+
+priv fn mix_notes(mut v: ui.View<Msg>, p: plasma.Palette) {
+    v.col("copy",ui.Box { gap: p.metrics().gap,pad: ui.Insets.xy(0.0,14.0) }) { mut v =>
+        plasma.typography(mut v,"title","Mix notes",.Display,p)
+        plasma.typography(mut v,"heading","Monitor setup",.Heading,p)
+        plasma.typography(mut v,"body","Keep Voice and Music on separate tracks so you can adjust each level during playback.",.Body,p)
+        plasma.typography(mut v,"code","monitor = [voice, music]",.Code,p)
+        plasma.typography(mut v,"caption","Saved in this preview",.Caption,p)
+    }
+    plasma.link(mut v,"return","Return to mix",plasma.LinkSpec {},p,.Labels(.Return))
+}
+
+fn labels_example(d: LabelDemo, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if d.details { mix_notes(mut v,p); return }
+    let h = if p.density is .Compact { 40.0f32 } else { 48.0f32 }
+    let gap = p.metrics().gap
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    v.row("title",ui.Box { h: .Fixed(h),align: .Center,gap }) { mut v =>
+        plasma.typography(mut v,"heading","Studio session",.Display,p,.Hug)
+        v.space()
+        if d.music { plasma.badge(mut v,"state","On air",.Warning,p) }
+        else { plasma.badge(mut v,"state","Ready",.Success,p) }
+    }
+    plasma.rule(mut v,"first",p)
+    v.row("inbox",ui.Box { h: .Fixed(h),align: .Center,gap }) { mut v =>
+        plasma.typography(mut v,"label","Unread notes",.Body,p,.Hug)
+        plasma.count_badge(mut v,"count","Unread notes",if d.read { 0 } else { 128 },99,p)
+        v.space()
+        plasma.button(mut v,"read",if d.read { "Mark unread" } else { "Mark read" },.Normal,p,.Labels(.Read))
+    }
+    v.row("section",ui.Box { h: .Fixed(26.0),align: .Center }) { mut v =>
+        v.text("label","CHANNELS",label)
+        v.describe_heading()
+        v.space()
+        plasma.typography(mut v,"count",if d.voice && d.music { "2 selected" } else if d.voice || d.music { "1 selected" } else { "None selected" },.Caption,p,.Hug)
+    }
+    v.row("tags",ui.Box { h: .Fixed(h),align: .Center,gap }) { mut v =>
+        if d.removed { plasma.button(mut v,"restore","Add voice",.Quiet,p,.Labels(.Restore)) }
+        else {
+            plasma.removable_tag(mut v,"voice","Voice","Remove voice",plasma.TagSpec { selected: d.voice },p,
+                .Labels(.Voice),.Labels(.Remove))
+        }
+        plasma.tag(mut v,"music","Music",plasma.TagSpec { selected: d.music },p,.Labels(.Music))
+        plasma.tag(mut v,"aux","Aux",plasma.TagSpec { disabled: true },p,.Unavailable)
+    }
+    plasma.rule(mut v,"second",p)
+    v.row("shortcut",ui.Box { h: .Fixed(h),align: .Center,gap }) { mut v =>
+        plasma.typography(mut v,"name","Toggle music",.Body,p,.Hug)
+        v.space()
+        plasma.kbd(mut v,"linux",plasma.Shortcut { key: .Char { ch: 'm' },mods: ui.Mods { ctrl: true } },.Linux,p)
+        plasma.typography(mut v,"or","or",.Caption,p,.Hug)
+        plasma.kbd(mut v,"mac",plasma.Shortcut { key: .Char { ch: 'm' },mods: ui.Mods { cmd: true } },.Mac,p)
+    }
+    // Blood maps the native primary accelerator to cmd on Linux.
+    plasma.shortcuts(mut v,[plasma.Shortcut { key: .Char { ch: 'm' },mods: ui.Mods { cmd: true } }],{ _ => .Labels(.Music) })
+    plasma.rule(mut v,"third",p)
+    v.row("links",ui.Box { h: .Fixed(h),align: .Center,gap }) { mut v =>
+        plasma.link(mut v,"notes","View mix notes",plasma.LinkSpec { visited: d.visited },p,.Labels(.Details))
+        plasma.link(mut v,"archive","Archive",plasma.LinkSpec { disabled: true },p,.Unavailable)
+    }
+}

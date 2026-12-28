@@ -7,7 +7,7 @@ fn fixture(s: gallery.State, mut v: ui.View<gallery.Msg>) {
     let title = plasma.type_style(mut v,13.0,ui.FACE_MEDIUM,p.accent)
     let body = plasma.type_style(mut v,20.0,ui.FACE_REGULAR,p.text)
     v.col("fixture",ui.Box { w: .Fill,h: .Fill,style: bg,pad: ui.Insets.all(24.0),gap: 12.0 }) { mut v =>
-        v.text("title","Blood 0.0.24    /    Default face at 20 pt",title)
+        v.text("title","Blood 0.0.25    /    Default face at 20 pt",title)
         v.text("launch","Launch 🚀",body)
         v.text("mixed","קיצורים · Shortcuts",body)
         v.text("latin","Shortcuts",body)

@@ -1,0 +1,107 @@
+namespace gallery
+
+pub enum ChannelEvent {
+    Name(ui.FieldChange), Gain(ui.FieldChange), Adjust(plasma.NumberAction),
+    Comma, Save, Restore, Close
+}
+
+pub struct Channel {
+    form: plasma.Form = plasma.Form.new()
+    name: ui.TextField = ui.TextField { value: "Studio" }
+    gain: plasma.NumberInput
+    comma: bool = false
+    saved_name: str = "Studio"
+    saved_gain: i64 = -15
+}
+
+fn gain_spec(comma: bool) -> plasma.NumberSpec {
+    plasma.NumberSpec { minimum: -60,maximum: 0,places: 1,step: 5,comma }
+}
+
+fn gain_id() -> ui.Id { plasma.input_editor_id(body_id(5).child("gain")) }
+fn channel_name() -> ui.Id { body_id(5).child("channel").child("input") }
+fn channel_link() -> ui.Id { body_id(5).child("channel-form") }
+
+fn Channel.error(c: Channel) -> str {
+    match c.gain.draft() {
+        .Incomplete => "Finish entering the gain."
+        .Invalid => if c.comma { "Use a comma and one decimal place." } else { "Use a point and one decimal place." }
+        .Outside => "Enter a gain from −6 to 0 dB."
+        .Valid(_) => ""
+    }
+}
+
+fn Channel.feedback(c: Channel) -> (plasma.AnnouncementKind,str) {
+    if c.name.value.trim_view().len() == 0 { return (.Validation,"Enter a channel name.") }
+    if c.error().len > 0 { return (.Validation,c.error()) }
+    if c.form.phase() is .Saved { return (.Status,"Channel saved locally.") }
+    (.Status,"")
+}
+
+fn Channel.handle(mut c: Channel, move event: ChannelEvent, mut cmds: ui.Cmds<Msg>) {
+    match move event {
+        .Name(change) => if c.form.edit() { let _ = c.name.apply_change(change) }
+        .Gain(change) => if c.form.edit() { c.gain.change(change) }
+        .Adjust(action) => {
+            if c.form.edit() { let _ = c.gain.action(action) }
+            cmds.focus(gain_id())
+        }
+        .Comma => {
+            if c.gain.decimal_comma(!c.comma) { c.comma = !c.comma }
+            cmds.focus(gain_id())
+        }
+        .Save => {
+            let errors = plasma.FormErrors.new()
+            errors.check(channel_name(),c.name.value.trim_view().len() > 0)
+            errors.check(gain_id(),c.gain.draft() is .Valid(_))
+            let .Some(ticket) = c.form.submit(body_id(5),errors,mut cmds) else { return }
+            let _ = c.gain.action(.Commit)
+            c.saved_gain = c.gain.value()
+            c.saved_name = c.name.value.clone()
+            let _ = c.form.finish(ticket,true,ui.Id.none(),mut cmds)
+        }
+        .Restore => {
+            c.name.set(c.saved_name)
+            if move plasma.NumberInput.new(gain_spec(c.comma),c.saved_gain) is .Some(gain) { c.gain = move gain }
+            c.form.reset(channel_name(),mut cmds)
+        }
+        .Close => ()
+    }
+}
+
+fn channel_example(c: Channel, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let m = p.metrics()
+    v.row("channel-head",ui.Box { h: .Fixed(m.detail),align: .Center }) { mut v =>
+        plasma.typography(mut v,"title","Channel settings",.Heading,p)
+        plasma.button(mut v,"close","Done",.Quiet,p,.Inputs(.Channel(.Close)))
+    }
+    let field = plasma.Field { label: "Channel name",required: true,
+        note: if c.name.value.trim_view().len() == 0 { .Error("Enter a channel name.") } else { .None } }
+    field.render(mut v,"channel",c.name,p,{ move change => .Inputs(.Channel(.Name(move change))) })
+    v.spacer("g1",.Fill,.Fixed(m.inset))
+    v.row("gain-label",ui.Box { h: .Fixed(m.detail),align: .Center }) { mut v =>
+        plasma.label(mut v,"caption","Gain (dB)",gain_id(),p)
+        plasma.toggle(mut v,"decimal","Decimal comma",plasma.ToggleSpec {
+            pressed: c.comma,disabled: c.gain.draft() is .Invalid },p,.Inputs(.Channel(.Comma)))
+    }
+    v.spacer("g2",.Fill,.Fixed(m.stack))
+    c.gain.render(mut v,"gain","Gain (dB)",p,{ move change => .Inputs(.Channel(.Gain(move change))) },
+        .Inputs(.Channel(.Adjust(.Decrease))),.Inputs(.Channel(.Adjust(.Increase))),"Decrease gain","Increase gain")
+    v.spacer("g3",.Fill,.Fixed(m.stack))
+    if c.error().len > 0 {
+        v.text_box("error",c.error(),.Fill,.Hug,plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.error))
+    } else {
+        plasma.typography(mut v,"hint",if c.comma { "−6 to 0 dB · Step 0,5 · Esc to revert" }
+            else { "−6 to 0 dB · Step 0.5 · Esc to revert" },.Caption,p)
+    }
+    v.spacer("g4",.Fill,.Fixed(m.inset))
+    plasma.rule(mut v,"line",p)
+    v.spacer("g5",.Fill,.Fixed(m.gap))
+    v.row("submit",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        plasma.button(mut v,"save","Save channel",.Primary,p,.Inputs(.Channel(.Save)))
+        plasma.button(mut v,"restore","Restore",.Normal,p,.Inputs(.Channel(.Restore)))
+    }
+    v.spacer("g6",.Fill,.Fixed(m.gap))
+    plasma.typography(mut v,"result",if c.form.phase() is .Saved { "Channel saved locally." }
+        else { "Restore returns to the last saved settings." },.Caption,p)
+}

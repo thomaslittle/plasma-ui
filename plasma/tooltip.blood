@@ -1,0 +1,141 @@
+namespace plasma
+
+const TOOLTIP_HOVER_NS: u64 = 500_000_000
+
+@derive(Copy)
+pub struct TooltipInput {
+    hover: bool = false
+    focus: bool = false
+}
+
+/// A hover-delayed, keyboard-immediate tooltip. The application owns the
+/// trigger's hover/focus inputs and Escape routing; this controller owns only
+/// visibility, the one-shot hover deadline and the dismissal latch.
+@derive(Copy)
+pub struct Tooltip {
+    priv shown: bool = false
+    priv due: Option<u64> = .None
+    priv latched: bool = false
+    priv hover_ready: bool = false
+    priv hovering: bool = false
+    priv focused: bool = false
+}
+
+pub fn Tooltip.new() -> Tooltip { Tooltip {} }
+
+/// Observe the trigger state at monotonic `now_ns`. Returns true when the
+/// displayed visibility changed. Focus shows immediately. Hover arms one
+/// 500 ms deadline. Leaving or blurring withdraws the surface.
+pub fn Tooltip.observe(mut t: Tooltip, now_ns: u64, input: TooltipInput) -> bool {
+    let hover = input.hover
+    let focus = input.focus
+    let was = t.shown
+    t.hovering = hover
+    t.focused = focus
+    if !hover { t.hover_ready = false }
+    if !hover && !focus {
+        t.latched = false
+        t.due = .None
+    }
+    if t.latched {
+        t.due = .None
+        t.shown = false
+        return was != t.shown
+    }
+    if focus {
+        t.due = .None
+        t.shown = true
+        return was != t.shown
+    }
+    if hover {
+        if t.hover_ready {
+            t.due = .None
+            t.shown = true
+            return was != t.shown
+        }
+        if t.due is .None { t.due = .Some(now_ns.saturating_add(TOOLTIP_HOVER_NS)) }
+        let .Some(due) = t.due else { return was != t.shown }
+        if now_ns >= due {
+            t.due = .None
+            t.hover_ready = true
+            t.shown = true
+        } else {
+            t.shown = false
+        }
+        return was != t.shown
+    }
+    t.due = .None
+    t.shown = false
+    was != t.shown
+}
+
+/// Escape dismissal. Returns true when a visible tooltip was withdrawn.
+/// While hover or focus remains, the latch keeps the tooltip hidden and
+/// cancels any pending deadline without rearming. The latch clears once
+/// neither hover nor focus remains.
+pub fn Tooltip.dismiss(mut t: Tooltip) -> bool {
+    let changed = t.shown
+    t.shown = false
+    t.due = .None
+    t.hover_ready = false
+    t.latched = t.hovering || t.focused
+    changed
+}
+
+pub fn Tooltip.reset(mut t: Tooltip) { t = Tooltip.new() }
+
+pub fn Tooltip.visible(t: Tooltip) -> bool { t.shown }
+
+/// At most one hover deadline. Idle while visible, latched or inactive.
+pub fn Tooltip.wakeup(t: Tooltip) -> ui.Wakeup {
+    match t.due {
+        .Some(deadline_ns) => .At { deadline_ns: deadline_ns }
+        .None => .Idle
+    }
+}
+
+priv fn tooltip_offered(out: Placed) -> bool {
+    let r = out.rect
+    r.w > 0.0 && r.h > 0.0 && r.x >= 0.0 && r.y >= 0.0 &&
+        std.f32.is_finite(r.x) && std.f32.is_finite(r.y) &&
+        std.f32.is_finite(r.w) && std.f32.is_finite(r.h) &&
+        std.f32.is_finite(r.right()) && std.f32.is_finite(r.bottom())
+}
+
+/// Render the pass-through text surface in a window-root Portal using a
+/// committed Placement offer. Call last in the content plane when visible.
+/// The surface accepts no input, focus or accessibility nodes. Shrunk offers
+/// wrap and clip inside their safe rectangle; a missing offer or empty text
+/// renders nothing. Put the full description on the trigger with `describe`.
+pub fn Tooltip.surface<Msg>(mut v: ui.View<Msg>, root: RootView, key: str, portal: Portal,
+    offer: Option<Placed>, text: str, p: Palette) -> bool {
+    if text.len == 0 || key.len == 0 { return false }
+    let .Some(out) = offer else { return false }
+    if !tooltip_offered(out) { return false }
+    let tokens = p.tokens
+    if !portal.accepts_panel(v,root,key,false) { return false }
+    let pos = out.layout()
+    let outer = v.style(ui.Style { overlay: true,blocks_input: false,direction: .LeftToRight })
+    let stack = v.open_col(key,ui.Box { style: outer,h: .Fill,snap: true,pad: pos.pad,align: pos.align,justify: pos.justify })
+    defer v.end(move stack)
+    let style = v.style(tokens.elevation.card.apply(ui.Style {
+        overlay: true, blocks_input: false,
+        bg: .Some(ink(p.control)), radius: tokens.corners.control,
+        border_w: tokens.interaction.stroke, border: .Some(ink(p.outline)),
+        clip_children: true, pad: ui.Insets.xy(tokens.space.inline_gap,tokens.space.stack)
+    }))
+    let hint = type_style(mut v,tokens.type_scale.caption,ui.FACE_REGULAR,p.text)
+    v.decorative()
+    let panel = v.open_col("panel",ui.Box { style, w: .Fixed(out.rect.w), h: .Fixed(out.rect.h),
+        min_w: 0.0, min_h: 0.0, max_w: 0.0, max_h: 0.0 })
+    defer v.end(move panel)
+    v.decorative()
+    v.text_box("text",text,.Fill,.Hug,hint)
+    true
+}
+
+/// Describe the button just declared. Call immediately after `button` or
+/// `button_with`: the accessible name, action and Tab order stay unchanged.
+pub fn Tooltip.describe<Msg>(mut v: ui.View<Msg>, text: str) {
+    if text.len > 0 { v.describe(0u8,text) }
+}

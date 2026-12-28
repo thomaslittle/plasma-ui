@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Exercise example selection and isolated failure reporting without a desktop."""
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+api = runpy.run_path(str(Path(__file__).with_name("check-guides")))
+examples, check = api["examples"], api["check"]
+
+
+class Guides(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.page = self.root / "docs" / "components" / "example.md"
+        self.page.parent.mkdir(parents=True)
+        self.patch = patch.dict(examples.__globals__, ROOT=self.root)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def test_snippets_and_module_lines(self):
+        file = self.root / "README.md"
+        file.write_text("```blood\nPackage {}\n```\n\n```blood\nnamespace demo\n```\n")
+        self.assertEqual(list(examples(file)), [(6, "namespace demo\n")])
+
+    def test_component_pages_require_complete_modules(self):
+        for text in ["No example", "```blood\nfn draw() {}\n```", "```blood\nnamespace demo\n"]:
+            self.page.write_text(text)
+            with self.assertRaises(ValueError):
+                list(examples(self.page))
+
+    def test_page_outside_checkout_fails_before_build(self):
+        with patch("subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "choose a guide inside"):
+                check([self.root.parent / "outside.md"])
+            run.assert_not_called()
+
+    def test_failure_stops_and_cleans_up(self):
+        (self.root / "plasma").mkdir()
+        (self.root / "workspace.blood").write_text('Workspace { toolchain: "0.0.24" }')
+        self.page.write_text("```blood\nnamespace demo\n```\n" * 2)
+        with patch("subprocess.run") as run:
+            run.side_effect = [None, subprocess.CalledProcessError(1, "blood")]
+            with self.assertRaises(subprocess.CalledProcessError):
+                check([self.page])
+            self.assertEqual(run.call_count, 2)
+            self.assertFalse(run.call_args.kwargs["cwd"].exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

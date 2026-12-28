@@ -76,7 +76,7 @@ For 0.0.25, the release archive matched its SHA-256 manifest. A temporary copy u
 
 ## Reproduce
 
-Use Blood 0.0.24 on Linux. Set `BASE` to a directory holding the saved Dialog executables. The baseline was a local build made before the Alert Dialog work and the Tabs merge. Its exact source tree has no separate Git revision here. Without those binaries, the candidate checks still run independently. Use an available logical CPU for the pinned pass. To repeat the process CPU comparison, run four pairs of the pinned stack commands, alternating which build starts each pair. Record elapsed time and the change in child user and system CPU with `time.monotonic()` and `resource.getrusage(resource.RUSAGE_CHILDREN)` in a dedicated Python process around each `taskset` invocation under the lock.
+Use the pinned Blood 0.0.25 on Linux. The recorded baseline used 0.0.24. Set `BASE` to a directory holding the saved Dialog executables. The baseline was a local build made before the Alert Dialog work and the Tabs merge. Its exact source tree has no separate Git revision here. Without those binaries, the candidate checks still run independently. Use an available logical CPU for the pinned pass. To repeat the process CPU comparison, run four pairs of the pinned stack commands, alternating which build starts each pair. Record elapsed time and the change in child user and system CPU with `time.monotonic()` and `resource.getrusage(resource.RUSAGE_CHILDREN)` in a dedicated Python process around each `taskset` invocation under the lock.
 
 ```sh
 source scripts/blood-env

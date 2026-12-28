@@ -1,5 +1,25 @@
 # Theme resolution
 
+## Contrast by palette
+
+**Measured from the built-in color values, 2026-12-28.** Each cell gives the lowest contrast ratio across Lilac, Blue, Mint, Amber and Rose for one mode. The last column is the minimum used by the [gallery assertions](../examples/gallery/state_tests.blood). For example, accent text on a hovered light control has a minimum ratio of 4.76 to 1.
+
+| Foreground / background | Dark | Light | High contrast | Minimum |
+| --- | ---: | ---: | ---: | ---: |
+| `text` / `surface` | 16.00 | 17.74 | 19.91 | 4.5 |
+| `muted` / `control` | 6.61 | 5.43 | 12.52 | 4.5 |
+| `accent` / `hover` | 5.82 | 4.76 | 7.72 | 4.5 |
+| `active_thumb` / `accent` | 7.67 | 6.17 | 11.15 | 4.5 |
+| `warning_text` / `warning` | 9.72 | 6.54 | 12.56 | 4.5 |
+| `danger_text` / `danger_fill` | 4.99 | 4.99 | 4.99 | 4.5 |
+| `focus` / `surface` | 12.18 | 6.14 | 12.94 | 3.0 |
+| `focus` / `hover` | 9.08 | 4.74 | 9.46 | 3.0 |
+| `thumb` / `track` | 4.19 | 4.61 | 8.19 | 3.0 |
+
+Run `python3 scripts/check-contrast-table` from the checkout. The [checker](../scripts/check-contrast-table) reads the [base palettes](../plasma/controls.blood) and [accent overrides](../plasma/theme.blood). It linearizes sRGB, computes relative luminance and divides the lighter luminance plus 0.05 by the darker plus 0.05. It compares unrounded values with the limits before printing two decimal places.
+
+These 135 comparisons cover opaque token pairs. Transparency, antialiasing, custom colors and the surrounding pixels can change a rendered control. Inspect those states separately. Density changes spacing and leaves these colors alone.
+
 ## Preference and scope checks
 
 [Theme](../plasma/theme.blood) is a value containing the requested mode, accent and density. The default is Dark, Lilac and Regular. A saved choice supplies the root. Each scoped override replaces only its specified axes, including an explicit return to System. Passing a scoped value to a subtree leaves the parent and other siblings unchanged.

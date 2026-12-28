@@ -1,0 +1,107 @@
+namespace plasma
+
+pub struct RadioItem {
+    key: str
+    label: str
+    disabled: bool = false
+}
+
+pub fn radio_id(root: ui.Id) -> ui.Id { root.child("control") }
+
+pub fn radio_group_id(root: ui.Id, key: str) -> ui.Id {
+    if root.is_none() || key.len == 0 { return ui.Id.none() }
+    radio_id(root.child("options").child(key))
+}
+
+/// Tab entry restores the current selection without changing it. Only a
+/// successful navigation move or explicit activation commits a choice.
+pub fn radio_handle<Msg>(mut cmds: ui.Cmds<Msg>, g: KeyGroup, order: [FocusTarget],
+    selected: ui.Id, event: NavEvent) -> Option<ui.Id> {
+    let focus = RovingFocus { cursor: selected }
+    let group = KeyGroup { activate_on_focus: event is .Move, ..g }
+    focus.handle(mut cmds,group,order,event)
+}
+
+priv fn radio_control<Msg>(mut v: ui.View<Msg>, label: str, checked: bool, disabled: bool,
+    p: Palette, move msg: Msg) {
+    let action = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()),
+        hover_bg: .Some(if disabled { ui.Color.clear() } else { ink(p.hover) }),
+        border: .Some(ui.Color.clear()), border_w: p.tokens.interaction.stroke,
+        pressed_border: .Some(ink(p.focus)), radius: p.tokens.corners.control,
+        font: ui.Font.sized(0.0,0u8), pad: ui.Insets.zero()
+    })
+    v.button_box("control",label,.Fill,.Fill,action,move msg)
+    v.describe_radio(checked)
+    let words = Labels {}
+    v.describe(if disabled { ui.DISABLED } else { 0u8 },if checked { "" } else { words.unchecked.clone() })
+}
+
+// The wrapped label sets the height of the whole clickable stack.
+priv fn radio_face<Msg>(mut v: ui.View<Msg>, label: str, checked: bool, disabled: bool, p: Palette) {
+    let m = p.metrics()
+    let color = if disabled { p.disabled_ink() } else if checked { p.accent } else { p.muted }
+    let ring = v.style(ui.Style { corners: .Circle, bg: .Some(ink(p.background)),
+        border_w: p.tokens.interaction.stroke, border: .Some(ink(color)) })
+    let text = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,if disabled { p.disabled_ink() } else { p.text })
+    v.row("face",ui.Box { min_h: m.control, align: .Center, gap: m.gap,
+        pad: ui.Insets.xy(p.tokens.space.tight,m.row_pad) }) { mut v =>
+        v.decorative()
+        v.row("ring",ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), align: .Center, justify: .Center, style: ring }) { mut v =>
+            if checked {
+                let dot = v.style(ui.Style { corners: .Circle, bg: .Some(ink(color)) })
+                v.rect("dot",ui.Box { w: .Fixed(8.0), h: .Fixed(8.0), style: dot })
+            }
+        }
+        v.text_box("label",label,.Fill,.Hug,text)
+    }
+}
+
+@derive(Copy)
+pub struct RadioSpec {
+    checked: bool = false
+    disabled: bool = false
+}
+
+pub fn radio<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: RadioSpec,
+    p: Palette, move msg: Msg) {
+    if key.len == 0 || std.text.trim_start_view(label).len() == 0 { return }
+    let checked = spec.checked
+    let disabled = spec.disabled
+    let root = v.open_stack(key,ui.Box { min_w: MIN_TARGET })
+    defer v.end(move root)
+    radio_control(mut v,label,checked,disabled,p,move msg)
+    radio_face(mut v,label,checked,disabled,p)
+}
+
+priv fn grouped_radio<Msg>(mut v: ui.View<Msg>, item: RadioItem, selected: ui.Id,
+    g: KeyGroup, p: Palette, send: |NavEvent| -> Msg) {
+    let root = v.open_stack(item.key,ui.Box { min_w: MIN_TARGET })
+    defer v.end(move root)
+    let id = radio_id(v.scope_id())
+    let checked = id == selected
+    radio_control(mut v,item.label,checked,item.disabled,p,send(.Activate(id)))
+    if !item.disabled { group_keys(mut v,g,send) }
+    radio_face(mut v,item.label,checked,item.disabled,p)
+}
+
+pub fn radio_group<Msg>(mut v: ui.View<Msg>, key: str, name: str, items: [RadioItem],
+    selected: ui.Id, g: KeyGroup, p: Palette, send: |NavEvent| -> Msg) {
+    if key.len == 0 || std.text.trim_start_view(name).len() == 0 || items.len == 0 { return }
+    for i in 0..items.len {
+        if items[i].key.len == 0 || std.text.trim_start_view(items[i].label).len() == 0 { return }
+        for j in 0..i {
+            if items[i].key == items[j].key { return }
+        }
+    }
+    let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_SEMIBOLD,p.text)
+    let direction = v.style(ui.Style { direction: if g.rtl { .RightToLeft } else { .LeftToRight } })
+    let group = v.open_col(key,ui.Box { style: direction, gap: p.tokens.space.tight })
+    defer v.end(move group)
+    v.text_box("title",name,.Fill,.Hug,heading)
+    v.describe_heading()
+    let box = ui.Box { gap: p.tokens.space.tight }
+    let options = if g.axis is .Vertical { v.open_col("options",box) } else { v.open_row("options",box) }
+    defer v.end(move options)
+    for i in 0..items.len { grouped_radio(mut v,items[i],selected,g,p,send) }
+}

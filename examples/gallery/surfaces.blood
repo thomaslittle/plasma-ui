@@ -1,0 +1,295 @@
+namespace gallery
+
+@derive(Copy)
+pub enum SurfaceEvent {
+    Show, Back, Save, Card, Pin, HideCard(bool), Open(bool), Dismiss(plasma.DismissRequest),
+    Drag(plasma.FocusScope,ui.DragEvent), Snap(plasma.FocusScope), Details(plasma.FocusScope), Focus(plasma.FocusScope,ui.Id)
+}
+
+pub struct Surfaces {
+    active: bool = false
+    saved: bool = false
+    pinned: bool = false
+    details: bool = false
+    bottom: bool = false
+    blurred: bool = false
+    drawer: plasma.Drawer = plasma.Drawer.new(plasma.DrawerSpec { snap_points: [0.44,0.65,0.88,0.0] },ui.Rect.zero())
+    tip: plasma.Tooltip = plasma.Tooltip.new()
+    tip_rect: ui.Rect = ui.Rect.zero()
+    card: plasma.HoverCardState = plasma.HoverCardState.new()
+    pending: Option<plasma.HoverWake> = .None
+    due: u64 = 0
+    card_rect: ui.Rect = ui.Rect.zero()
+    x: f32 = -1.0
+    y: f32 = -1.0
+}
+
+priv const TIP_COPY: str = "Save a local copy of the mix."
+priv fn surface_trigger(key: str) -> ui.Id { sample_id(1).child(key).child("action") }
+priv fn surfaces_link() -> ui.Id { body_id(1).child("surfaces").child("show") }
+
+fn surface_example(d: Surfaces, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
+    let narrow = inner < 420.0
+    let label = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+    let note = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    v.row("tools",ui.Box { h: .Fixed(48.0),align: .Center }) { mut v =>
+        v.text("section","WORKSPACE",label)
+        v.describe_heading()
+        v.space()
+        plasma.button(mut v,"back","Back to Button",.Quiet,p,.Surface(.Back))
+    }
+    let rows = ["tip","card","sheet","drawer"]
+    let names = ["Tooltip","Hover Card","Sheet","Drawer"]
+    let hints = ["Hover or focus for a hint.","Preview a workspace.","Edit workspace details.","Drag or use arrow keys."]
+    let wide = ["Pause over Save or focus it with Tab.","Move from Studio into the preview to pin it.",
+        "Open a side panel without leaving the workspace.","Drag the handle or use the arrow keys to resize."]
+    let buttons = ["Save","Studio","Details","Activity"]
+    v.col("sample",ui.Box {}) { mut v =>
+        for i in 0..4u64 {
+            plasma.rule(mut v,if i == 0 { "a" } else if i == 1 { "b" } else if i == 2 { "c" } else { "d" },p)
+            v.row(rows[i],ui.Box { h: .Fixed(if p.density is .Compact { 58.0 } else { 68.0 }),align: .Center }) { mut v =>
+                copy(mut v,p,names[i],if narrow { hints[i] } else { wide[i] })
+                let action = match i { 0 => SurfaceEvent.Save, 1 => SurfaceEvent.Card, _ => SurfaceEvent.Open(i == 3) }
+                plasma.button_with(mut v,"action",buttons[i],plasma.ButtonSpec { width: .Fixed(94.0) },p,.Surface(action))
+                if i == 0 { plasma.Tooltip.describe(mut v,TIP_COPY) }
+            }
+        }
+    }
+    plasma.rule(mut v,"end",p)
+    v.row("status",ui.Box { h: .Fixed(40.0),align: .Center }) { mut v =>
+        v.text("saved",if d.saved { "Copy saved" } else { "Local preview" },note)
+        v.space()
+        v.text("pin",if d.pinned { "Studio pinned" } else { "Studio" },label)
+    }
+}
+
+fn surface_event(mut s: State, event: SurfaceEvent, mut cmds: ui.Cmds<Msg>) {
+    let owner = s.root.current()
+    let order = [plasma.FocusTarget { id: surface_trigger("sheet") },plasma.FocusTarget { id: surface_trigger("drawer") }]
+    if s.root.depth() != 0 {
+        if event is .Focus(token,id) && token == owner { cmds.focus(id) }
+        if event is .Dismiss(r) && s.root.dismiss_layer(mut cmds,r,order) { s.focus.gesture.cancel() }
+        if s.surfaces.bottom && event is .Drag(token,ev) && token == owner {
+            if s.surfaces.drawer.drag(ev) is .Close {
+                let _ = s.root.leave(mut cmds,owner,order)
+                s.focus.gesture.cancel()
+            }
+        }
+        if s.surfaces.bottom && event is .Snap(token) && token == owner {
+            let n = s.surfaces.drawer.snap()
+            let _ = s.surfaces.drawer.snap_to((n+1)%s.surfaces.drawer.snap_count())
+        }
+        if event is .Details(token) && token == owner { s.surfaces.details = !s.surfaces.details }
+        return
+    }
+    if event is .Show && !s.surfaces.active {
+        s.surfaces = Surfaces { active: true }
+        cmds.focus(body_id(1).child("tools").child("back"))
+        return
+    }
+    if !s.surfaces.active { return }
+    if event is .Back {
+        s.surfaces = Surfaces {}
+        cmds.focus(surfaces_link())
+    } else if event is .Save {
+        s.surfaces.saved = true
+        let _ = s.surfaces.tip.dismiss()
+    } else if event is .Card {
+        if !s.surfaces.card.visible() { let _ = studio().activate(mut s.surfaces.card) }
+        s.surfaces.pending = .None
+        cmds.focus(studio().panel().child("pin"))
+    } else if event is .Pin && s.surfaces.card.visible() {
+        s.surfaces.pinned = !s.surfaces.pinned
+    } else if event is .HideCard(restore) {
+        let _ = studio().escape(mut s.surfaces.card)
+        s.surfaces.pending = .None
+        if restore { cmds.focus(surface_trigger("card")) }
+    } else if event is .Open(bottom) {
+        let key = ui.key("shell").child("panel-layer")
+        let opener = surface_trigger(if bottom { "drawer" } else { "sheet" })
+        let entry = plasma.FocusEntry { key,opener }
+        if s.root.enter(mut cmds,owner,entry,order,[plasma.FocusTarget { id: plasma.focus_close_id(key) }]) {
+            s.surfaces.bottom = bottom
+            let _ = s.surfaces.drawer.snap_to(0)
+            s.surfaces.tip.reset()
+            studio().reset(mut s.surfaces.card)
+            s.surfaces.pending = .None
+        }
+    }
+}
+
+// Use committed rectangles for pointer hit testing. Do not sample a
+// half-built tree during draw or allocate an independent timer per row.
+pub fn surface_tick(mut s: State, scene: ui.Scene<Msg>, now: u64) -> bool {
+    if !s.surfaces.active || s.surfaces.blurred { return false }
+    let vp = scene.vp()
+    let resized = s.surfaces.drawer.resize(ui.Rect.new(0.0,0.0,vp.w,vp.h))
+    if s.root.depth() != 0 { return resized && s.surfaces.bottom }
+    let id = surface_trigger("tip")
+    let rect = scene.rect_of(id) ?? ui.Rect.zero()
+    let changed = s.surfaces.tip_rect != rect && s.surfaces.tip.visible()
+    s.surfaces.tip_rect = rect
+    let tip = s.surfaces.tip.observe(now,plasma.TooltipInput { hover: rect.contains(s.surfaces.x,s.surfaces.y),focus: scene.focused() == id })
+    let card = card_tick(mut s.surfaces,scene,now)
+    tip || changed || card
+}
+
+fn surface_filter(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    if ev.kind == ui.engine.EV_BLUR || ev.kind == ui.engine.EV_RESIZE {
+        s.surfaces.blurred = ev.kind == ui.engine.EV_BLUR
+        s.surfaces.tip.reset()
+        studio().reset(mut s.surfaces.card)
+        s.surfaces.pending = .None
+        let _ = s.surfaces.drawer.cancel()
+        s.surfaces.x = -1.0
+        s.surfaces.y = -1.0
+        scene.invalidate()
+    }
+    if ev.kind == ui.engine.EV_FOCUS { s.surfaces.blurred = false }
+    if s.root.top_layer() is .Some(layer) {
+        if ev.kind == ui.engine.EV_KEY && ui.engine.mac_key(ev.a) is .Tab {
+            let mods = ui.engine.mac_mods(ev.mods)
+            let owner = layer.owner
+            let body = plasma.sheet_body(owner.id())
+            let action = if s.surfaces.bottom { body.child("resize") } else { body.child("meters").child("control") }
+            let order = [plasma.FocusTarget { id: plasma.focus_close_id(owner.id()) },plasma.FocusTarget { id: action }]
+            if !mods.cmd && !mods.ctrl && !mods.opt && plasma.sheet_tab(mut scene,s.root,owner,order,mods.shift) is .Some(id) {
+                ui.dispatch_with(mut scene,mut s,.Surface(.Focus(owner,id)),draw,on)
+                return true
+            }
+        }
+        if ev.kind == ui.engine.EV_KEY && s.surfaces.bottom && drawer_key(mut s,mut scene,ev) { return true }
+        match s.focus.gesture.host(layer,s.root,scene,ev,[]) {
+            .Pass => return false
+            .Consume => return true
+            .Request(r) => {
+                ui.dispatch_with(mut scene,mut s,.Surface(.Dismiss(r)),draw,on)
+                return true
+            }
+        }
+    }
+    if ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN {
+        s.surfaces.x = ev.a.to_f32()/16.0
+        s.surfaces.y = ev.b.to_f32()/16.0
+    }
+    if ev.kind == ui.engine.EV_KEY && ui.engine.mac_key(ev.a) is .Escape {
+        if s.surfaces.card.visible() {
+            let restore = scene.focused() == studio().panel().child("pin")
+            ui.dispatch_with(mut scene,mut s,.Surface(.HideCard(restore)),draw,on)
+            return true
+        }
+        let tip = s.surfaces.tip.dismiss()
+        if tip { scene.invalidate(); return true }
+    }
+    false
+}
+
+fn drawer_key(mut s: State, mut scene: ui.Scene<Msg>, ev: ui.engine.HostEvent) -> bool {
+    let key = ui.engine.mac_key(ev.a)
+    if key is .Escape { return false }
+    if s.surfaces.drawer.key(key,ui.engine.mac_mods(ev.mods)) is .Snap(_) {
+        scene.invalidate()
+        return true
+    }
+    false
+}
+
+fn surface_float(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if s.surfaces.tip.visible() {
+        let portal = plasma.Portal { host: ui.key("shell"),origin: surface_trigger("tip"),owner: s.root.current() }
+        let placement = plasma.Placement { edge: .Above,align: .End,gap: 6.0,inset: ui.Insets.all(8.0),scale: s.ui_scale }
+        let offer = placement.place(s.surfaces.tip_rect,ui.Rect.new(0.0,0.0,v.width(),v.height()),ui.Size { w: 190.0,h: 32.0 })
+        let _ = plasma.Tooltip.surface(mut v,s.root,"hint",portal,offer,TIP_COPY,p)
+    } else { show_card(s,mut v,p) }
+}
+
+fn activity_body(mut v: ui.View<Msg>, owner: plasma.FocusScope, p: plasma.Palette, snap: u64) {
+    let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    plasma.button_with(mut v,"resize","Resize drawer",plasma.ButtonSpec { width: .Fill },p,.Surface(.Snap(owner)))
+    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> { .Some(.Surface(.Drag(owner,ev))) })
+    v.text_box("help","Drag to resize, or press Up, Down, Home or End.",.Fill,.Hug,text)
+    let events = ["Studio opened","Mix saved","Headphones connected","Input level changed","Monitoring enabled"]
+    let count = if snap == 0 { 1u64 } else if snap == 1 { 3u64 } else { 5u64 }
+    for i in 0..count { v.item_styled(i,events[i],text) }
+}
+
+priv fn studio() -> plasma.HoverCard {
+    plasma.HoverCard.new(ui.key("shell"),surface_trigger("card"),"studio",
+        plasma.Placement { align: .End,gap: 8.0,inset: ui.Insets.all(8.0) })
+}
+
+fn Surfaces.wakeup(d: Surfaces) -> ui.Wakeup {
+    if !d.active || d.blurred { return .Idle }
+    let tip = d.tip.wakeup()
+    if d.pending is .Some(_) { tip.join(.At { deadline_ns: d.due }) } else { tip }
+}
+
+priv fn card_tick(mut d: Surfaces, scene: ui.Scene<Msg>, now: u64) -> bool {
+    let card = studio()
+    let was = d.card.visible()
+    let rect = scene.rect_of(card.trigger_id()) ?? ui.Rect.zero()
+    let moved = d.card_rect != rect
+    d.card_rect = rect
+    let focus = scene.focused() == card.trigger_id() || scene.focused() == card.panel().child("pin")
+    if card.pointer(mut d.card,d.x,d.y,rect,scene.rect_of(card.panel())) is .Some(wake) {
+        d.pending = .Some(wake)
+        d.due = now.saturating_add(wake.delay_ns())
+    }
+    if card.focus(mut d.card,focus) is .Some(wake) {
+        d.pending = .Some(wake)
+        d.due = now.saturating_add(wake.delay_ns())
+    }
+    if d.pending is .Some(wake) && !wake.current(d.card) { d.pending = .None }
+    if d.pending is .Some(wake) && now >= d.due {
+        d.pending = .None
+        let _ = card.wake(mut d.card,wake)
+    }
+    was != d.card.visible() || (moved && d.card.visible())
+}
+
+priv fn show_card(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
+    if !s.surfaces.card.visible() { return }
+    let card = studio()
+    let offer = card.place(s.surfaces.card_rect,ui.Rect.new(0.0,0.0,v.width(),v.height()),ui.Size { w: 240.0,h: 116.0 })
+    let _ = card.render(s.surfaces.card,mut v,s.root,s.root.current(),offer,p) { mut v,move _ =>
+        let label = plasma.type_style(mut v,p.tokens.type_scale.title,ui.FACE_SEMIBOLD,p.text)
+        let text = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+        v.text("name","Studio",label)
+        v.describe_heading()
+        v.text("info","4 channels  ·  Local workspace",text)
+        plasma.button(mut v,"pin",if s.surfaces.pinned { "Unpin workspace" } else { "Pin workspace" },
+            .Normal,p,.Surface(.Pin))
+    }
+}
+
+fn surface_panel(s: State, owner: plasma.FocusScope, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let bottom = s.surfaces.bottom
+    let portal = plasma.Portal { host: ui.key("shell"),origin: surface_trigger(if bottom { "drawer" } else { "sheet" }),owner }
+    let spec = if bottom {
+        plasma.Sheet { title: "Recent activity",edge: .Below,size: std.num.max<f32>(100.0,s.surfaces.drawer.size()) }
+    } else {
+        plasma.Sheet { title: "Workspace details",edge: .End,size: 320.0,description: "Studio  /  Local workspace" }
+    }
+    let _ = spec.render(mut v,s.root,portal,"panel-layer",p,plasma.Labels {},{ r => .Surface(.Dismiss(r)) }) { mut v =>
+        if bottom { activity_body(mut v,owner,p,s.surfaces.drawer.snap()) }
+        else {
+            plasma.rule(mut v,"line",p)
+            plasma.setting_row(mut v,"meters","Show peak levels","Keep the highest reading visible.",
+                s.surfaces.details,p.metrics().detail,p,.Surface(.Details(owner)))
+            plasma.rule(mut v,"separator",p)
+            let heading = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_MEDIUM,p.accent)
+            v.text("heading","CHANNELS",heading)
+            v.describe_heading()
+            let channels = ["Voice","Music","Game","Monitor"]
+            let values = ["−12 dB","−18 dB","−6 dB","−36 dB"]
+            for i in 0..4u64 {
+                v.row(channels[i],ui.Box { h: .Fixed(32.0),align: .Center }) { mut v =>
+                    let label = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_MEDIUM,p.text)
+                    v.text("channel",channels[i],label)
+                    v.space()
+                    v.text("value",if s.surfaces.details { values[i] } else { "—" },label)
+                }
+            }
+        }
+    }
+}

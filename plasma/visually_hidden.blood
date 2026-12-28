@@ -1,0 +1,14 @@
+namespace plasma
+
+/// Declare a persistent, noninteractive text label last in an existing
+/// independently sized stack. Flow and hug parents cannot safely host it.
+pub fn visually_hidden<Msg>(mut v: ui.View<Msg>, key: str, text: str) {
+    if v.open.len() == 0 || key.trim_view().len() == 0 || text.trim_view().len() == 0 { return }
+    let host = v.open[v.open.len()-1].to_u64()
+    if !(v.decl.kind[host] is .Stack) || v.decl.w[host] is .Hug || v.decl.h[host] is .Hug { return }
+    // Blood drops empty bounds and zero node alpha from the semantic tree.
+    // Keep positive bounds but skip both text measurement and glyph encoding.
+    let style = v.style(ui.Style { font: ui.Font.sized(0.0,0u8), color: .Some(ui.Color.clear()),
+        skip_text_measure: true })
+    v.text_box(key,text,.Fixed(1.0),.Fixed(1.0),style)
+}

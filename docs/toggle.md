@@ -16,7 +16,7 @@ The state was present in the Blood tree and its debug speech. AT-SPI had CHECKED
 
 [Toggle](../plasma/toggle.blood) keeps the same public control path, label and messages. Its existing decorative sibling carries a private key. The [optional bridge](../linux/atspi/bridge.blood) matches both IDs under the same parent in a single forward pass over Blood's declaration order. Blood 0.0.24 `Access.diff` emits a subsequence in that order, including complete reorders. Only the private packed copy uses role 254. [ATK](../linux/atspi/tree.h) exports TOGGLE_BUTTON and PRESSED, suppressing duplicate descriptions and CHECKED on that role. The [C regression test](../scripts/native/atspi/entry_test.c) also exercises ordinary checked push buttons, action count, role replacement and disabled state.
 
-Use matching local versions of both packages. Older controls have no marker. Keep a stable ID per logical control type. The bridge receives changed nodes only. Generic Blood still exposes a checked button, and the separate Slider role remains open. These measurements cover the Plasma gallery. LinX has its own install and pin.
+Use matching local versions of both packages. Older controls have no marker. Keep a stable ID per logical control type. The bridge receives changed nodes only. Generic Blood still exposes a checked button. The [Linux slider reader](slider.md#linux-slider-reader) handles the neighboring faders separately. These measurements cover the Plasma gallery. LinX has its own install and pin.
 
 ## Cost
 

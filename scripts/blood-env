@@ -1,11 +1,13 @@
 # Source from the Plasma root. Pin child processes without changing Blood's default.
-export BLOOD_TOOLCHAIN=0.0.24 BLOOD_TOOLCHAIN_AUTO=0
+BLOOD_TOOLCHAIN=$(sed -nE 's/^[[:space:]]*toolchain: "([^"]+)".*/\1/p' workspace.blood)
+[[ -n $BLOOD_TOOLCHAIN ]] || { echo "Missing workspace toolchain" >&2; return 1; }
+export BLOOD_TOOLCHAIN BLOOD_TOOLCHAIN_AUTO=0
 if ! command -v blood >/dev/null && [[ -x $HOME/.blood/bin/blood ]]; then
     export PATH="$HOME/.blood/bin:$PATH"
 fi
 
 plasma_sdk() {
-    local rev=41b020de0f8213cccfbd1d538d937ca0eb4b9c1a candidate
+    local rev=427981f4d5a53da52eaa1f70b75170bd23c2de46 candidate
     local sources=("$PWD/build/blood-$BLOOD_TOOLCHAIN" "$PWD/build/blood" "$HOME/git/blood-lab/blood-$BLOOD_TOOLCHAIN")
     if [[ -n ${BLOOD_SOURCE:-} ]]; then sources=("$BLOOD_SOURCE"); fi
     if ! command -v blood >/dev/null || [[ $(blood --version) != "blood $BLOOD_TOOLCHAIN "* ]]; then

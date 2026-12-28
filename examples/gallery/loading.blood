@@ -1,0 +1,138 @@
+namespace gallery
+
+@derive(Copy)
+pub enum LoadingEvent { Show, Back, Reduce, Start, Files, Finish, Fail, Retry, Dismiss }
+
+@derive(Copy, Eq)
+pub enum ImportStep { Ready, Scan, Import, Failed, Complete }
+
+@derive(Copy)
+pub struct LoadingDemo {
+    active: bool = false
+    reduced: bool = false
+    step: ImportStep = .Ready
+    clock: plasma.LoadingClock = plasma.LoadingClock.new()
+}
+
+fn loading_link() -> ui.Id { body_id(9).child("preview").child("loading") }
+fn loading_button() -> ui.Id { body_id(9).child("tools").child("next") }
+fn loading_alert() -> ui.Id { body_id(9).child("notice") }
+
+fn LoadingDemo.running(d: LoadingDemo) -> bool {
+    d.active && !d.reduced && (d.step is .Scan || d.step is .Import)
+}
+
+fn LoadingDemo.advance(mut d: LoadingDemo, now: u64) -> bool {
+    let run = d.running()
+    d.clock.advance(run,now)
+}
+
+fn LoadingDemo.handle(mut d: LoadingDemo, event: LoadingEvent, mut cmds: ui.Cmds<Msg>) {
+    if !d.active {
+        if event is .Show {
+            d.active = true
+            cmds.focus(loading_button())
+        }
+        return
+    }
+    match event {
+        .Show => ()
+        .Back => { d = LoadingDemo {}; cmds.focus(loading_link()) }
+        .Reduce => d.reduced = !d.reduced
+        .Start => if d.step is .Ready { d.step = .Scan }
+        .Files => if d.step is .Scan { d.step = .Import }
+        .Finish => if d.step is .Import {
+            d.step = .Complete
+            cmds.focus(plasma.inline_alert_dismiss_id(loading_alert()))
+        }
+        .Fail => if d.step is .Scan || d.step is .Import {
+            d.step = .Failed
+            cmds.focus(plasma.inline_alert_action_id(loading_alert()))
+        }
+        .Retry => if d.step is .Failed {
+            d.step = .Scan
+            cmds.focus(loading_button())
+        }
+        .Dismiss => if d.step is .Failed || d.step is .Complete {
+            d.step = .Ready
+            cmds.focus(loading_button())
+        }
+    }
+    if !d.running() { d.clock = plasma.LoadingClock.new() }
+}
+
+priv fn import_alert(step: ImportStep) -> plasma.InlineAlert {
+    if step is .Failed {
+        return plasma.InlineAlert { title: "Import interrupted",body: "The sample folder is offline. Try again.",
+            action: "Retry",dismiss: "Dismiss",tone: .Error,announcement: .Assertive }
+    }
+    if step is .Complete {
+        return plasma.InlineAlert { title: "Import complete",body: "Eight samples are ready to preview.",
+            dismiss: "Done",tone: .Success,announcement: .Polite }
+    }
+    plasma.InlineAlert { title: "Sample import",body: "Step through a simulated import. No files are opened." }
+}
+
+fn LoadingDemo.feedback(d: LoadingDemo) -> (plasma.AnnouncementKind,str) {
+    match d.step {
+        .Ready => (.Status,"")
+        .Scan => (.Status,"Scanning sample folder.")
+        .Import => (.Status,"Importing 3 of 8 samples.")
+        .Failed | .Complete => import_alert(d.step).feedback()
+    }
+}
+
+priv fn placeholders(mut v: ui.View<Msg>, p: plasma.Palette, width: f32, phase: f32, reduced: bool) {
+    let m = p.metrics()
+    let size = m.detail-8.0
+    let remaining = width-size-m.gap
+    if remaining < 1.0 { return }
+    v.row("track",ui.Box { gap: m.gap,align: .Center }) { mut v =>
+        v.decorative()
+        plasma.skeleton(mut v,"art",.Block,ui.Size { w: size,h: size },phase,reduced,p)
+        v.col("copy",ui.Box { gap: m.gap }) { mut v =>
+            plasma.shimmer(mut v,"name",ui.Size { w: remaining*0.78,h: 10.0 },phase,reduced,p)
+            plasma.skeleton(mut v,"duration",.Line,ui.Size { w: remaining*0.46,h: 7.0 },phase,reduced,p)
+        }
+    }
+}
+
+fn loading_example(d: LoadingDemo, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) {
+    let m = p.metrics()
+    let phase = d.clock.phase()
+    let scanning = d.step is .Scan
+    let busy = scanning || d.step is .Import
+    v.row("title",ui.Box { h: .Fixed(m.detail),align: .Center }) { mut v =>
+        plasma.typography(mut v,"heading","Sound library",.Heading,p,.Hug)
+        v.space()
+        plasma.toggle(mut v,"reduce","Reduce motion",plasma.ToggleSpec { pressed: d.reduced },p,.Loading(.Reduce))
+    }
+    plasma.rule(mut v,"line",p)
+    if d.step is .Ready || busy {
+        v.row("tools",ui.Box { h: .Fixed(m.detail),gap: m.gap,align: .Center }) { mut v =>
+            let label = if scanning { "Import files" } else if busy { "Finish" } else { "Start import" }
+            let event: LoadingEvent = if scanning { .Files } else if busy { .Finish } else { .Start }
+            plasma.button(mut v,"next",label,.Primary,p,.Loading(event))
+            if busy { plasma.button(mut v,"fail","Simulate error",.Quiet,p,.Loading(.Fail)) }
+        }
+    } else { v.spacer("gap",.Fill,.Fixed(m.gap)) }
+    if busy || d.step is .Complete {
+        v.col("status",ui.Box { gap: m.gap,pad: ui.Insets { bottom: m.inset } }) { mut v =>
+            let value = if scanning { "Scanning" } else if busy { "3 of 8" } else { "8 of 8" }
+            v.row("summary",ui.Box { gap: m.gap,align: .Center,h: .Fixed(m.control) }) { mut v =>
+                if busy { plasma.spinner(mut v,"spinner",phase,d.reduced,p,"Library busy") }
+                plasma.typography(mut v,"state",if scanning { "Finding samples" } else { "Samples" },.Body,p,.Hug)
+                v.space()
+                plasma.typography(mut v,"value",value,.Caption,p,.Hug)
+            }
+            let spec = plasma.ProgressSpec { current: if scanning { .None } else if busy { .Some(3.0) } else { .Some(8.0) },
+                maximum: 8.0,length: width,phase,reduced: d.reduced }
+            plasma.progress(mut v,"progress","Sample import",value,spec,p)
+            if busy {
+                v.spacer("gap",.Fill,.Fixed(m.stack))
+                placeholders(mut v,p,width,phase,d.reduced)
+            }
+        }
+    }
+    if !busy { import_alert(d.step).render(mut v,"notice",p,.Loading(.Retry),.Loading(.Dismiss)) }
+}

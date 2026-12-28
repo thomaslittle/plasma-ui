@@ -18,10 +18,34 @@ mod layers;
 mod layout;
 mod menus;
 mod modals;
+mod previews;
 mod typography;
 
+mod details;
+mod disclosure;
+mod keys;
+mod markers;
+mod meters;
+
+mod content;
+mod drawer;
+mod loading;
+mod sheet;
 struct Gallery {
+    sheet: sheet::Demo,
+    drawer: drawer::Demo,
+    content: content::Demo,
+    loading: loading::Demo,
+
+    markers: markers::Demo,
+    keys: keys::Demo,
+    details: details::Demo,
+    disclosure: disclosure::Demo,
+    meters: meters::Demo,
+
+    previews: previews::Previews,
     tab_index: usize,
+    tab_options: plasma_ui::segments::TabOptions,
     modals: modals::Modals,
     columns: columns::Columns,
     menus: menus::Menus,
@@ -48,7 +72,7 @@ struct Gallery {
     confirmed: Option<bool>,
     tone: Tone,
     enabled: bool,
-    keys: bool,
+    show_keys: bool,
     muted: bool,
     handles: [FocusHandle; 3],
     order: Vec<usize>,
@@ -296,6 +320,109 @@ const PAGES: &[Page] = &[
         "Tabs",
         "Choose a page with arrows, Home or End."
     ),
+    demo!(
+        Notice,
+        tooltip_demo,
+        "Tooltip",
+        "Hover Save or focus it with Tab. Escape dismisses the description."
+    ),
+    demo!(
+        Device,
+        hover_card_demo,
+        "Hover Card",
+        "Hover Studio, then cross into the card. Enter focuses Pin workspace. Escape returns to Studio."
+    ),
+    demo!(
+        Status,
+        badge_demo,
+        "Badge",
+        "Change the unread count to see when the badge switches to an overflow label."
+    ),
+    demo!(Notice, tag_demo, "Tag", "Select and remove labels."),
+    demo!(
+        Text,
+        kbd_demo,
+        "Kbd",
+        "Compare keyboard shortcut labels across platforms."
+    ),
+    demo!(
+        Button,
+        button_group_demo,
+        "Button Group",
+        "Move between joined actions with the arrow keys."
+    ),
+    demo!(
+        Focus,
+        group_box_demo,
+        "Group Box",
+        "Change related settings within a named group."
+    ),
+    demo!(
+        Text,
+        description_list_demo,
+        "Description List",
+        "Compare term and value layouts."
+    ),
+    demo!(
+        Focus,
+        collapsible_demo,
+        "Collapsible",
+        "Toggle the section with a click, Enter or Space."
+    ),
+    demo!(
+        Segments,
+        accordion_demo,
+        "Accordion",
+        "Explore disclosure sections with the arrow keys."
+    ),
+    demo!(
+        Status,
+        progress_demo,
+        "Progress",
+        "Advance through the files and try an unknown total."
+    ),
+    demo!(
+        Device,
+        aspect_ratio_demo,
+        "Aspect Ratio",
+        "Switch between widescreen and square frames."
+    ),
+    demo!(
+        Focus,
+        sheet_demo,
+        "Sheet",
+        "Open Details and use Tab to move within the panel. Escape returns to Details."
+    ),
+    demo!(
+        Focus,
+        drawer_demo,
+        "Drawer",
+        "Open Activity and use the handle to change the drawer height."
+    ),
+    demo!(
+        Device,
+        item_demo,
+        "Item",
+        "Select a profile or pin it independently."
+    ),
+    demo!(
+        Device,
+        empty_demo,
+        "Empty",
+        "Create a profile, then remove it to return to the empty state."
+    ),
+    demo!(
+        Activity,
+        spinner_demo,
+        "Spinner",
+        "Pause loading or reduce motion to see the static indicator."
+    ),
+    demo!(
+        Activity,
+        skeleton_demo,
+        "Skeleton",
+        "Switch between a placeholder and the connected device."
+    ),
 ];
 
 impl Page {
@@ -303,6 +430,30 @@ impl Page {
         matches!(self.method, "fn workspace_demo(" | "fn alert_demo(")
     }
     fn source(&self) -> &'static str {
+        match self.method {
+            "fn badge_demo(" | "fn tag_demo(" => return include_str!("markers.rs").trim(),
+            "fn kbd_demo(" | "fn button_group_demo(" => return include_str!("keys.rs").trim(),
+            "fn group_box_demo(" | "fn description_list_demo(" => {
+                return include_str!("details.rs").trim();
+            }
+            "fn collapsible_demo(" | "fn accordion_demo(" => {
+                return include_str!("disclosure.rs").trim();
+            }
+            "fn progress_demo(" | "fn aspect_ratio_demo(" => {
+                return include_str!("meters.rs").trim();
+            }
+            _ => {}
+        }
+        match self.method {
+            "fn sheet_demo(" => return include_str!("sheet.rs").trim(),
+            "fn drawer_demo(" => return include_str!("drawer.rs").trim(),
+            "fn item_demo(" | "fn empty_demo(" => return include_str!("content.rs").trim(),
+            "fn spinner_demo(" | "fn skeleton_demo(" => return include_str!("loading.rs").trim(),
+            _ => {}
+        }
+        if matches!(self.method, "fn tooltip_demo(" | "fn hover_card_demo(") {
+            return include_str!("previews.rs").trim();
+        }
         if self.modal() {
             return include_str!("modals.rs").trim();
         }
@@ -351,8 +502,18 @@ impl Page {
                 .1
                 .trim();
         }
-        let start = source.find(self.method).unwrap();
-        let end = source[start..].find("\n}").unwrap();
+        let start = source
+            .find(if self.method == "fn tabs_demo(" {
+                "fn tab_strip("
+            } else {
+                self.method
+            })
+            .unwrap();
+        let end = source[start..]
+            .match_indices("\n}")
+            .nth(usize::from(self.method == "fn tabs_demo("))
+            .unwrap()
+            .0;
         &source[start..start + end + 2]
     }
 }
@@ -360,6 +521,17 @@ impl Page {
 impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.anchors.scale = window.scale_factor();
+        #[cfg(feature = "scene-audit")]
+        if !self.root_fixture && std::env::args().any(|a| a == "--preview-audit") {
+            if let Some(path) = std::env::var_os("PLASMA_TREE") {
+                window.on_next_frame(move |w, _| {
+                    if let Some(tree) = w.debug_a11y_tree_json() {
+                        std::fs::write(path, tree).unwrap();
+                    }
+                });
+            }
+            eprintln!("gallery-render {}", self.page);
+        }
         if self.root_fixture {
             #[cfg(feature = "scene-audit")]
             {
@@ -369,6 +541,37 @@ impl Render for Gallery {
                     }
                 }
                 use std::sync::atomic::Ordering::Relaxed;
+                if std::env::args().any(|v| v == "--tabs") {
+                    let ui = self.ui;
+                    let start = support::CALLS.load(Relaxed);
+                    let node = ui
+                        .column()
+                        .size_full()
+                        .p(px(16.))
+                        .gap(px(8.))
+                        .items_start()
+                        .bg(rgb(ui.palette().background))
+                        .child(self.tab_strip(ui, cx))
+                        .child(
+                            ui.button("theme", "Theme", Action::Primary, true)
+                                .w(px(104.))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ui.mode = match this.ui.mode {
+                                        Mode::Dark => Mode::Light,
+                                        Mode::Light => Mode::Contrast,
+                                        _ => Mode::Dark,
+                                    };
+                                    this.ui.install(cx);
+                                    cx.notify();
+                                })),
+                        );
+                    eprintln!(
+                        "tabs {} {}",
+                        self.tab_index,
+                        support::CALLS.load(Relaxed) - start
+                    );
+                    return node;
+                }
                 if std::env::args().any(|v| v == "--modals") {
                     if let Some(path) = std::env::var_os("PLASMA_TREE") {
                         window.on_next_frame(move |w, _| {
@@ -531,6 +734,7 @@ impl Render for Gallery {
                         this.batch.open = None;
                         this.batch.hint = false;
                         this.batch.typing.borrow_mut().clear();
+                        this.previews.reset();
                         this.page = i;
                         cx.notify();
                     })),
@@ -647,11 +851,30 @@ impl Render for Gallery {
         if page.method == "fn columns_demo(" {
             return self.column_host(content, window, cx);
         }
-        if page.modal() {
-            return self.modal_host(content, window, cx);
+        #[cfg(feature = "scene-audit")]
+        let before = support::CALLS.load(std::sync::atomic::Ordering::Relaxed);
+        let surface = match page.method {
+            "fn sheet_demo(" => self.sheet_host(content, window, cx),
+            "fn drawer_demo(" => self.drawer_host(content, window, cx),
+            _ if page.modal() => self.modal_host(content, window, cx),
+            _ => {
+                let root = self.compose(content, cx);
+                self.preview_host(
+                    self.menu_overlay(self.floating(root, window, cx), window, cx),
+                    window,
+                    cx,
+                )
+            }
+        };
+        #[cfg(feature = "scene-audit")]
+        if std::env::args().any(|a| a == "--preview-audit") {
+            eprintln!(
+                "surface {} {}",
+                page.title,
+                support::CALLS.load(std::sync::atomic::Ordering::Relaxed) - before
+            );
         }
-        let root = self.compose(content, cx);
-        self.menu_overlay(self.floating(root, window, cx), window, cx)
+        surface
     }
 }
 
@@ -729,7 +952,18 @@ fn main() {
                         )
                         .detach();
                         Gallery {
+                            markers: markers::Demo::new(cx),
+                            keys: keys::Demo::new(cx),
+                            details: details::Demo::new(cx),
+                            disclosure: disclosure::Demo::new(cx),
+                            meters: meters::Demo::default(),
+                            sheet: sheet::Demo::new(window, cx),
+                            drawer: drawer::Demo::new(window, cx),
+                            content: content::Demo::new(window, cx),
+                            loading: loading::Demo::new(window, cx),
+                            previews: previews::Previews::new(window, cx),
                             tab_index: 0,
+                            tab_options: Default::default(),
                             modals: modals::Modals::new(window, cx),
                             columns: columns::Columns::new(window, cx),
                             menus: menus::Menus::new(cx),
@@ -756,7 +990,7 @@ fn main() {
                             confirmed: None,
                             tone: Tone::Success,
                             enabled: true,
-                            keys: true,
+                            show_keys: true,
                             muted: true,
                             handles: std::array::from_fn(|_| cx.focus_handle()),
                             order: vec![0, 1, 2],

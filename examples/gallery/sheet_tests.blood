@@ -1,0 +1,299 @@
+namespace gallery.tests
+
+@derive(Copy)
+priv enum SheetTestMsg {
+    Open,
+    Dismiss(plasma.DismissRequest),
+    Focus(ui.Id),
+    Row(u64),
+    Behind
+}
+
+struct SheetTest {
+    root: plasma.RootView = plasma.RootView.new(ui.key("sheet-test-window"))
+    title: str = "Filters"
+    description: str = "Choose visible columns."
+    close_label: str = "Close"
+    edge: plasma.Edge = .End
+    size: f32 = 220.0
+    direction: ui.Direction = .LeftToRight
+    outside: bool = true
+    escape: bool = true
+    rows: u64 = 18
+    theme: u64 = 0
+    compact: bool = false
+    rows_pressed: u64 = 0
+    last_row: u64 = 0
+    behind_pressed: u64 = 0
+    dismissed: u64 = 0
+}
+
+priv fn sheet_test_host() -> ui.Id { ui.key("sheet-host") }
+priv fn sheet_test_origin() -> ui.Id { sheet_test_host().child("page").child("open") }
+priv fn sheet_test_behind() -> ui.Id { sheet_test_host().child("page").child("behind") }
+priv fn sheet_test_key() -> ui.Id { sheet_test_host().child("filters") }
+
+priv fn sheet_test_spec(s: SheetTest) -> plasma.Sheet {
+    plasma.Sheet {
+        title: s.title.clone(),
+        description: s.description.clone(),
+        edge: s.edge,
+        size: s.size,
+        direction: s.direction,
+        outside: s.outside,
+        escape: s.escape
+    }
+}
+
+priv fn sheet_test_draw(s: SheetTest, mut v: ui.View<SheetTestMsg>) {
+    let theme = plasma.Theme.from_indices(s.theme,0u64,if s.compact { .Compact } else { .Regular }) ?? plasma.Theme {}
+    s.root.render(mut v,"sheet-host",theme,plasma.SystemAppearance {}) { mut v,move p,move plane =>
+        if plane is .Content {
+            v.row("page",ui.Box { gap: p.metrics().gap,align: .Center }) { mut v =>
+                v.button("open","Open",.Open)
+                v.button("behind","Behind",.Behind)
+            }
+        }
+        if plane is .Layer(owner) {
+            let portal = plasma.Portal { host: sheet_test_host(), origin: sheet_test_origin(), owner }
+            let words = plasma.Labels { close: s.close_label.clone() }
+            let rows = s.rows
+            let sheet = sheet_test_spec(s)
+            let _ = sheet.render(mut v,s.root,portal,"filters",p,words,
+                { request => .Dismiss(request) }) { mut v =>
+                for i in 0..rows {
+                    plasma.button(mut v,"row${i}","Row ${i + 1}",.Normal,p,.Row(i))
+                }
+            }
+        }
+    }
+}
+
+priv fn sheet_test_step(mut w: ui.Scene<SheetTestMsg>, s: SheetTest) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s,mut sh,ui.OutlineText {},sheet_test_draw)
+}
+
+priv fn sheet_test_on(mut s: SheetTest, move msg: SheetTestMsg,
+    move cmds: ui.Cmds<SheetTestMsg>) -> ui.Cmds<SheetTestMsg> {
+    let host = sheet_test_host()
+    let parent = [plasma.FocusTarget { id: sheet_test_origin() },
+        plasma.FocusTarget { id: sheet_test_behind() }]
+    if msg is .Open && s.root.depth() == 0 {
+        let key = host.child("filters")
+        let owner = s.root.current()
+        let entry = plasma.FocusEntry { key, opener: sheet_test_origin() }
+        let _ = s.root.enter(mut cmds,owner,entry,parent,
+            [plasma.FocusTarget { id: plasma.focus_close_id(key) }])
+    } else if msg is .Dismiss(request) {
+        let sheet = sheet_test_spec(s)
+        if sheet.dismiss(mut s.root,mut cmds,request,parent) { s.dismissed += 1 }
+    } else if msg is .Focus(id) {
+        cmds.focus(id)
+    } else if msg is .Row(i) {
+        s.rows_pressed += 1
+        s.last_row = i
+    } else if msg is .Behind {
+        s.behind_pressed += 1
+    }
+    move cmds
+}
+
+priv fn sheet_test_open(mut s: SheetTest, mut w: ui.Scene<SheetTestMsg>) {
+    ui.dispatch_with(mut w,mut s,.Open,sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+}
+
+priv fn sheet_test_focus(mut s: SheetTest, mut w: ui.Scene<SheetTestMsg>, id: ui.Id) {
+    ui.dispatch_with(mut w,mut s,.Focus(id),sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+}
+
+test "sheet bounds mirror logical edges under RTL and clamp every size" {
+    assert plasma.sheet_bounds(.Below,.Inherit,ui.Rect.zero(),300.0) == ui.Rect.zero()
+    let viewport = ui.Rect.new(10.0,20.0,300.0,200.0)
+    let ltr = ui.Direction.LeftToRight
+    let rtl = ui.Direction.RightToLeft
+    assert plasma.sheet_bounds(.Start,ltr,viewport,120.0) == ui.Rect.new(10.0,20.0,120.0,200.0)
+    assert plasma.sheet_bounds(.End,ltr,viewport,120.0) == ui.Rect.new(190.0,20.0,120.0,200.0)
+    assert plasma.sheet_bounds(.Start,rtl,viewport,120.0) == ui.Rect.new(190.0,20.0,120.0,200.0)
+    assert plasma.sheet_bounds(.End,rtl,viewport,120.0) == ui.Rect.new(10.0,20.0,120.0,200.0)
+    assert plasma.sheet_bounds(.Above,ltr,viewport,90.0) == ui.Rect.new(10.0,20.0,300.0,90.0)
+    assert plasma.sheet_bounds(.Above,rtl,viewport,90.0) == ui.Rect.new(10.0,20.0,300.0,90.0)
+    assert plasma.sheet_bounds(.Below,ltr,viewport,90.0) == ui.Rect.new(10.0,130.0,300.0,90.0)
+    assert plasma.sheet_bounds(.Below,rtl,viewport,90.0) == ui.Rect.new(10.0,130.0,300.0,90.0)
+    assert plasma.sheet_bounds(.Start,.Inherit,viewport,120.0) == ui.Rect.new(10.0,20.0,120.0,200.0)
+    for edge in [plasma.Edge.Start,.End,.Above,.Below] {
+        assert plasma.sheet_bounds(edge,ltr,viewport,500.0) == viewport
+    }
+    let roomy = ui.Rect.new(15.0,25.0,500.0,400.0)
+    for bad in [0.0f32,-1.0,std.f32.NAN,std.f32.INFINITY] {
+        assert plasma.sheet_bounds(.Start,ltr,roomy,bad) == ui.Rect.new(15.0,25.0,360.0,400.0)
+        assert plasma.sheet_bounds(.End,ltr,roomy,bad) == ui.Rect.new(155.0,25.0,360.0,400.0)
+        assert plasma.sheet_bounds(.Above,rtl,roomy,bad) == ui.Rect.new(15.0,25.0,500.0,360.0)
+        assert plasma.sheet_bounds(.Below,rtl,roomy,bad) == ui.Rect.new(15.0,65.0,500.0,360.0)
+    }
+    let tiny = ui.Rect.new(4.0,6.0,90.0,70.0)
+    for edge in [plasma.Edge.Start,.End,.Above,.Below] {
+        assert plasma.sheet_bounds(edge,rtl,tiny,500.0) == tiny
+    }
+}
+
+test "sheet renders flush at each edge in both directions with accessible title and Close" {
+    let width = 360.0f32
+    let height = 260.0f32
+    for edge in [plasma.Edge.Start,.End,.Above,.Below] {
+        for direction in [ui.Direction.LeftToRight,.RightToLeft] {
+            let s = SheetTest { edge, direction, size: 150.0, rows: 2 }
+            let w = ui.Scene.new<SheetTestMsg>(width,height)
+            sheet_test_step(mut w,s)
+            sheet_test_open(mut s,mut w)
+            let key = sheet_test_key()
+            let panel = key.child("panel")
+            let close_id = plasma.focus_close_id(key)
+            assert s.root.depth() == 1 && w.focused() == close_id
+            let got = w.rect_of(panel) ?? ui.Rect.zero()
+            let want = plasma.sheet_bounds(edge,direction,ui.Rect.new(0.0,0.0,width,height),s.size)
+            assert got == want && got.x >= 0.0 && got.y >= 0.0
+            assert got.right() <= width && got.bottom() <= height
+            assert w.a11y.node(sheet_test_origin()) is .None
+            assert w.a11y.node(sheet_test_behind()) is .None
+            assert w.a11y.node(panel.child("sheet-description")) is .Some(_)
+            assert std.text.contains(w.a11y.speak(panel),"dialog")
+            assert std.text.contains(w.a11y.speak(panel),"Filters")
+            assert std.text.contains(w.a11y.speak(panel.child("header").child("title")),"heading")
+            assert std.text.contains(w.a11y.speak(close_id),"Close")
+            let close = w.rect_of(close_id) ?? ui.Rect.zero()
+            let title = w.rect_of(panel.child("header").child("title")) ?? ui.Rect.zero()
+            if direction is .RightToLeft { assert close.x < title.x } else { assert close.x > title.x }
+        }
+    }
+}
+
+test "oversized and invalid sheet scenes clamp and a missing title draws nothing" {
+    let width = 360.0f32
+    let height = 260.0f32
+    let big = SheetTest { edge: .Below, size: 5000.0, rows: 1 }
+    let w = ui.Scene.new<SheetTestMsg>(width,height)
+    sheet_test_step(mut w,big)
+    sheet_test_open(mut big,mut w)
+    let full = w.rect_of(sheet_test_key().child("panel")) ?? ui.Rect.zero()
+    assert full == ui.Rect.new(0.0,0.0,width,height)
+    let blank = SheetTest { title: "", rows: 1 }
+    let parent = [plasma.FocusTarget { id: sheet_test_origin() },
+        plasma.FocusTarget { id: sheet_test_behind() }]
+    let cmds = ui.Cmds.new<SheetTestMsg>()
+    let key = sheet_test_key()
+    let owner = blank.root.current()
+    let entry = plasma.FocusEntry { key, opener: sheet_test_origin() }
+    assert blank.root.enter(mut cmds,owner,entry,parent,
+        [plasma.FocusTarget { id: plasma.focus_close_id(key) }])
+    let _ = cmds.pop()
+    let w2 = ui.Scene.new<SheetTestMsg>(width,height)
+    sheet_test_step(mut w2,blank)
+    assert blank.root.depth() == 1
+    assert w2.rect_of(key) is .None
+    assert w2.a11y.node(key.child("panel")) is .None
+}
+
+test "sheet scrolls its body, wraps focus, blocks the background and restores its opener" {
+    let width = 340.0f32
+    let height = 240.0f32
+    let s = SheetTest { edge: .End, size: 200.0, rows: 18, close_label: "Fermer" }
+    let w = ui.Scene.new<SheetTestMsg>(width,height)
+    sheet_test_step(mut w,s)
+    let behind = w.rect_of(sheet_test_behind()) ?? ui.Rect.zero()
+    assert behind.w > 0.0
+    sheet_test_open(mut s,mut w)
+    let key = sheet_test_key()
+    let panel = key.child("panel")
+    let body = plasma.sheet_body(key)
+    let close_id = plasma.focus_close_id(key)
+    let owner = s.root.current()
+    let panel_rect = w.rect_of(panel) ?? ui.Rect.zero()
+    assert behind.x+4.0 < panel_rect.x && s.root.depth() == 1
+    assert w.a11y.node(sheet_test_behind()) is .None
+    assert std.text.contains(w.a11y.speak(close_id),"Fermer")
+    w.input_with(mut s,.Down { x: behind.x+4.0,y: behind.y+4.0 },sheet_test_draw,sheet_test_on)
+    w.input_with(mut s,.Up { x: behind.x+4.0,y: behind.y+4.0 },sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+    assert s.behind_pressed == 0 && s.root.depth() == 1
+    assert w.scroll_of(body) == 0.0
+    assert !plasma.sheet_page(mut w,s.root,owner,true)
+    assert plasma.sheet_page(mut w,s.root,owner,false)
+    sheet_test_step(mut w,s)
+    assert w.scroll_of(body) > 0.0
+    let last = body.child("row17")
+    let order = [plasma.FocusTarget { id: close_id },
+        plasma.FocusTarget { id: body.child("row0") },
+        plasma.FocusTarget { id: last }]
+    let target = plasma.sheet_tab(mut w,s.root,owner,order,true)
+    assert target is .Some(id) && id == last
+    sheet_test_step(mut w,s)
+    sheet_test_focus(mut s,mut w,last)
+    assert w.focused() == last && w.scroll_of(body) > 0.0
+    let bottom = w.scroll_of(body)
+    assert plasma.sheet_page(mut w,s.root,owner,true)
+    sheet_test_step(mut w,s)
+    let raised = w.scroll_of(body)
+    assert raised < bottom
+    assert plasma.sheet_reveal(mut w,s.root,owner)
+    sheet_test_step(mut w,s)
+    assert w.focused() == last && w.scroll_of(body) > raised
+    let visible = w.rect_of(last) ?? ui.Rect.zero()
+    let bounds = w.rect_of(panel) ?? ui.Rect.zero()
+    assert visible.y >= bounds.y && visible.bottom() <= bounds.bottom()
+    let wrapped = plasma.sheet_tab(mut w,s.root,owner,order,false)
+    assert wrapped is .Some(id) && id == close_id
+    sheet_test_step(mut w,s)
+    assert w.scroll_of(body) == 0.0
+    sheet_test_focus(mut s,mut w,close_id)
+    assert w.focused() == close_id
+    w.input_with(mut s,.Activate { id: close_id },sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+    assert s.root.depth() == 0 && w.focused() == sheet_test_origin() && s.dismissed == 1
+    s.escape = false
+    s.outside = false
+    sheet_test_open(mut s,mut w)
+    assert s.root.depth() == 1 && w.focused() == close_id
+    w.input_with(mut s,.Key { key: .Escape },sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+    assert s.root.depth() == 1 && w.focused() == close_id
+    let outside = plasma.DismissableLayer.modal(s.root.current()).request(.Outside)
+    ui.dispatch_with(mut w,mut s,.Dismiss(outside),sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+    assert s.root.depth() == 1 && w.focused() == close_id
+    w.input_with(mut s,.Activate { id: close_id },sheet_test_draw,sheet_test_on)
+    sheet_test_step(mut w,s)
+    assert s.root.depth() == 0 && w.focused() == sheet_test_origin() && s.dismissed == 2
+}
+
+test "sheet dismissal vetoes configured reasons and rejects stale close requests" {
+    let root = plasma.RootView.new(ui.key("sheet-controller"))
+    let cmds = ui.Cmds.new<u64>()
+    let key = ui.key("sheet-controller").child("filters")
+    let open = plasma.FocusTarget { id: ui.key("sheet-open") }
+    let close = plasma.FocusTarget { id: plasma.focus_close_id(key) }
+    let entry = plasma.FocusEntry { key, opener: open.id }
+    let base = root.current()
+    assert root.enter(mut cmds,base,entry,[open],[close])
+    assert cmds.pop() is .Some(.Focus(id)) && id == close.id
+    let owner = root.current()
+    let layer = plasma.DismissableLayer.modal(owner)
+    let strict = plasma.Sheet { title: "Options", outside: false, escape: false }
+    for reason in [plasma.DismissReason.Outside,.Escape,.FocusOutside] {
+        assert !strict.dismiss(mut root,mut cmds,layer.request(reason),[open])
+        assert root.current() == owner && cmds.len() == 0
+    }
+    let normal = plasma.Sheet { title: "Options" }
+    assert normal.dismiss(mut root,mut cmds,layer.request(.Escape),[open])
+    assert cmds.pop() is .Some(.Focus(id)) && id == open.id
+    assert root.enter(mut cmds,base,entry,[open],[close])
+    let _ = cmds.pop()
+    let second = plasma.DismissableLayer.modal(root.current())
+    assert !strict.dismiss(mut root,mut cmds,layer.request(.Close),[open])
+    assert strict.dismiss(mut root,mut cmds,second.request(.Close),[open])
+    assert cmds.pop() is .Some(.Focus(id)) && id == open.id
+    root.close()
+    assert !normal.dismiss(mut root,mut cmds,second.request(.Close),[open])
+}

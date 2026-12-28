@@ -1,4 +1,4 @@
-// ATK objects for the stock Blood 0.0.24 WindowHost ABI. The application
+// ATK objects for the stock Blood 0.0.25 WindowHost ABI. The application
 // owns the GLib loop and each exported frame. No SDK symbols are replaced.
 #include "ui_host_abi.h"
 #include <math.h>
@@ -15,7 +15,7 @@ typedef struct {
     uint64_t id, parent_id, host;
     gchar *name;
     GHashTable *live;  // borrowed until retirement
-    uint64_t described_by;
+    uint64_t described_by, label_for, labelled_by;
     float x, y, w, h, scale;
     bool screen_origin, alert, busy_label, busy;
     guint next_child;
@@ -28,6 +28,7 @@ G_DEFINE_TYPE_WITH_CODE(PlasmaNode, plasma_node, ATK_TYPE_OBJECT,
 #include "component.h"
 
 #include "entry.h"
+#include "slider.h"
 
 // Only actionable nodes expose the Action interface. The callback queues a
 // real Blood input. It never calls the gallery update function directly.
@@ -40,7 +41,7 @@ static void plasma_action_init(PlasmaAction *node) { (void)node; }
 static void plasma_action_class_init(PlasmaActionClass *cls) { (void)cls; }
 
 static bool pressable(AtkRole role) {
-    return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON ||
+    return role == ATK_ROLE_PUSH_BUTTON || role == ATK_ROLE_TOGGLE_BUTTON || role == ATK_ROLE_LINK ||
         role == ATK_ROLE_CHECK_BOX || role == ATK_ROLE_RADIO_BUTTON || role == ATK_ROLE_PAGE_TAB;
 }
 
@@ -96,6 +97,14 @@ static AtkRelationSet *relations(AtkObject *obj) {
     if (n->live && n->described_by) {
         AtkObject *note = g_hash_table_lookup(n->live, &n->described_by);
         if (note) atk_relation_set_add_relation_by_type(set, ATK_RELATION_DESCRIBED_BY, note);
+    }
+    if (n->live && n->label_for) {
+        AtkObject *control = g_hash_table_lookup(n->live, &n->label_for);
+        if (control) atk_relation_set_add_relation_by_type(set, ATK_RELATION_LABEL_FOR, control);
+    }
+    if (n->live && n->labelled_by) {
+        AtkObject *label = g_hash_table_lookup(n->live, &n->labelled_by);
+        if (label) atk_relation_set_add_relation_by_type(set, ATK_RELATION_LABELLED_BY, label);
     }
     return set;
 }
@@ -157,17 +166,23 @@ static const gchar *toolkit_name(void) { return "Plasma UI"; }
 static const gchar *toolkit_version(void) { return "0.2.0"; }
 
 static GType node_type(AtkRole role) {
+    if (role == ATK_ROLE_SPIN_BUTTON) return plasma_spin_get_type();
+    if (role == ATK_ROLE_SLIDER) return plasma_slider_get_type();
     if (role == ATK_ROLE_FRAME) return plasma_frame_get_type();
     return role == ATK_ROLE_ENTRY ? plasma_entry_get_type() :
            pressable(role) ? plasma_action_get_type() : plasma_node_get_type();
 }
 
-static PlasmaNode *create_node(AtkRole role, const char *name) {
-    PlasmaNode *node = g_object_new(node_type(role), NULL);
+static PlasmaNode *create_typed_node(GType type, AtkRole role, const char *name) {
+    PlasmaNode *node = g_object_new(type, NULL);
     atk_object_initialize(ATK_OBJECT(node), NULL);
     atk_object_set_role(ATK_OBJECT(node), role);
     node->name = g_strdup(name);
     return node;
+}
+
+static PlasmaNode *create_node(AtkRole role, const char *name) {
+    return create_typed_node(node_type(role), role, name);
 }
 
 static void place(PlasmaNode *node, PlasmaNode *parent, guint pos) {
@@ -197,7 +212,17 @@ static void state(PlasmaNode *node, AtkStateType key, bool active) {
 #define PLASMA_TOGGLE_ROLE 254u
 #define PLASMA_ALERT_ROLE 253u
 #define PLASMA_BUSY_LABEL 252u
-#define PLASMA_TAB_ROLE 251u
+#define PLASMA_SLIDER_ROLE 251u
+#define PLASMA_LINK_ROLE 250u
+#define PLASMA_SEPARATOR_ROLE 249u
+#define PLASMA_GROUPING_ROLE 248u
+#define PLASMA_PROGRESS_ROLE 247u
+#define PLASMA_PENDING_ROLE 246u
+#define PLASMA_SPINNER_ROLE 245u
+#define PLASMA_FIELD_STATE 244u
+#define PLASMA_LABEL_FOR 243u
+#define PLASMA_NUMBER 239u
+#define PLASMA_TAB_ROLE 238u
 static AtkRole role(uint8_t kind) {
     switch (kind) {
         case UI_A11Y_ROLE_GRID: return ATK_ROLE_TABLE;
@@ -207,10 +232,20 @@ static AtkRole role(uint8_t kind) {
         case UI_A11Y_ROLE_HEADING: return ATK_ROLE_HEADING;
         case PLASMA_ALERT_ROLE: return ATK_ROLE_ALERT;
         case PLASMA_BUSY_LABEL:
+        case PLASMA_LABEL_FOR:
         case UI_A11Y_ROLE_LABEL: return ATK_ROLE_LABEL;
+        case PLASMA_SLIDER_ROLE: return ATK_ROLE_SLIDER;
+        case PLASMA_SEPARATOR_ROLE: return ATK_ROLE_SEPARATOR;
+        case PLASMA_PROGRESS_ROLE:
+        case PLASMA_PENDING_ROLE: return ATK_ROLE_PROGRESS_BAR;
+        case PLASMA_SPINNER_ROLE: return ATK_ROLE_ANIMATION;
+        case PLASMA_GROUPING_ROLE: return ATK_ROLE_GROUPING;
+        case PLASMA_LINK_ROLE: return ATK_ROLE_LINK;
         case PLASMA_TOGGLE_ROLE: return ATK_ROLE_TOGGLE_BUTTON;
         case PLASMA_TAB_ROLE: return ATK_ROLE_PAGE_TAB;
         case UI_A11Y_ROLE_BUTTON: return ATK_ROLE_PUSH_BUTTON;
+        case PLASMA_NUMBER: return ATK_ROLE_SPIN_BUTTON;
+        case PLASMA_FIELD_STATE:
         case UI_A11Y_ROLE_TEXT_FIELD: return ATK_ROLE_ENTRY;
         case UI_A11Y_ROLE_SWITCH: return ATK_ROLE_CHECK_BOX;
         case UI_A11Y_ROLE_IMAGE: return ATK_ROLE_IMAGE;
@@ -281,6 +316,11 @@ static void set_active(Tree *a, bool active) {
 static void retire_node(Tree *a, PlasmaNode *node) {
     node->host = 0;
     node->live = NULL;
+    if (ATK_IS_VALUE(node) && !ATK_IS_TEXT(node)) {
+        PlasmaSlider *slider = (PlasmaSlider *)node;
+        g_clear_pointer(&slider->formatted, g_free);
+        slider->current = slider->minimum = slider->maximum = 0;
+    }
     if (ATK_IS_TEXT(node)) {
         PlasmaEntry *entry = (PlasmaEntry *)node;
         entry_select(entry, -1, -1);
@@ -318,13 +358,15 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         const UiA11yNode *n = &nodes[i];
         PlasmaNode *node = g_hash_table_lookup(a->nodes, &n->id);
         guint slot = G_MAXUINT;
-        if (node && G_OBJECT_TYPE(node) != node_type(role(n->role))) {
+        // Unknown progress exposes no Value interface or fabricated range.
+        GType type = n->role == PLASMA_PROGRESS_ROLE ? plasma_slider_get_type() : node_type(role(n->role));
+        if (node && G_OBJECT_TYPE(node) != type) {
             g_ptr_array_find(a->order, node, &slot);
             retire_node(a, node);
             node = NULL;
         }
         if (!node) {
-            node = create_node(role(n->role), "");
+            node = create_typed_node(type, role(n->role), "");
             node->id = n->id;
             g_hash_table_insert(a->nodes, &node->id, node);
             if (slot != G_MAXUINT) g_ptr_array_insert(a->order, slot, node);
@@ -334,7 +376,10 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         const bool was_alert = node->alert;
         node->alert = n->role == PLASMA_ALERT_ROLE;
         node->busy_label = n->role == PLASMA_BUSY_LABEL;
-        node->described_by = a->notes ? a->notes[i] : 0;
+        const bool field = n->role == PLASMA_FIELD_STATE;
+        uint64_t related = ((uint64_t)n->set_size << 32) | n->pos_in_set;
+        node->label_for = n->role == PLASMA_LABEL_FOR ? related : 0;
+        node->described_by = field ? related : (a->notes ? a->notes[i] : 0);
         node->x = n->x; node->y = n->y; node->w = n->w; node->h = n->h;
         node->host = a->host;
         AtkObject *obj = ATK_OBJECT(node);
@@ -351,12 +396,15 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
             !(n->flags & UI_A11Y_FLAG_CHECKED) && !g_strcmp0(value, "mixed");
         if (ATK_IS_TEXT(node)) {
             entry_update((PlasmaEntry *)node, value, atk_object_get_parent(obj) != NULL);
+            if (n->role == PLASMA_NUMBER) spin_update((PlasmaSpin *)node, n);
             value = NULL;
+        } else if (ATK_IS_VALUE(node)) {
+            slider_update((PlasmaSlider *)node, n, g_steal_pointer(&value));
         } else if (g_strcmp0(atk_object_get_description(obj), mixed ? "" : value)) {
             atk_object_set_description(obj, mixed ? "" : value);
         }
         // Match Blood's own indeterminate convention on the wire.
-        state(node, ATK_STATE_INDETERMINATE, mixed);
+        state(node, ATK_STATE_INDETERMINATE, mixed || n->role == PLASMA_PENDING_ROLE);
         g_free(label);
         g_free(value);
         bool enabled = !(n->flags & UI_A11Y_FLAG_DISABLED);
@@ -364,15 +412,27 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
             state(node, ATK_STATE_MODAL, node->alert);
             if (was_alert) state(node, ATK_STATE_BUSY, false);
         }
+        if (!node->alert)
+            state(node, ATK_STATE_BUSY, n->role == PLASMA_PENDING_ROLE || n->role == PLASMA_SPINNER_ROLE);
         state(node, ATK_STATE_ENABLED, enabled);
         state(node, ATK_STATE_SENSITIVE, enabled);
-        state(node, ATK_STATE_FOCUSABLE, enabled && (ATK_IS_ACTION(node) || ATK_IS_TEXT(node)));
+        state(node, ATK_STATE_FOCUSABLE, enabled && (ATK_IS_ACTION(node) || ATK_IS_TEXT(node) || n->role == PLASMA_SLIDER_ROLE));
+        state(node, ATK_STATE_VISITED, n->role == PLASMA_LINK_ROLE && n->pad == 1u);
+        state(node, ATK_STATE_HORIZONTAL, n->role == PLASMA_SEPARATOR_ROLE && n->pad == 0u);
+        state(node, ATK_STATE_VERTICAL, n->role == PLASMA_SEPARATOR_ROLE && n->pad == 1u);
         const bool pressed = n->role == PLASMA_TOGGLE_ROLE;
         state(node, ATK_STATE_CHECKED, !pressed && (n->flags & UI_A11Y_FLAG_CHECKED));
         state(node, ATK_STATE_PRESSED, pressed && (n->flags & UI_A11Y_FLAG_CHECKED));
         state(node, ATK_STATE_EXPANDED, n->flags & UI_A11Y_FLAG_EXPANDED);
         state(node, ATK_STATE_SELECTABLE, n->flags & UI_A11Y_FLAG_SELECTABLE);
         state(node, ATK_STATE_SELECTED, n->flags & UI_A11Y_FLAG_SELECTED);
+        state(node, ATK_STATE_REQUIRED, field && (n->pad & 1u));
+        state(node, ATK_STATE_INVALID_ENTRY, (field && (n->pad & 2u)) ||
+              (n->role == PLASMA_NUMBER && (n->pos_in_set & (8u << 24))));
+        state(node, ATK_STATE_MULTI_LINE, field && (n->pad & 4u));
+        // Orca caches text from non-editable spin buttons across rapid steps.
+        state(node, ATK_STATE_EDITABLE, n->role == PLASMA_NUMBER && enabled &&
+              !(n->flags & UI_A11Y_FLAG_READ_ONLY));
         state(node, ATK_STATE_READ_ONLY, n->flags & UI_A11Y_FLAG_READ_ONLY);
     }
     // Access.diff emits the complete stream for permutations, and the
@@ -394,6 +454,7 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
     // Derive BUSY from the complete live order, including removals.
     for (guint i=0; i<a->order->len; ++i) {
         PlasmaNode *node = a->order->pdata[i];
+        node->labelled_by = 0;
         node->next_child = 0;
         node->busy = false;
     }
@@ -401,6 +462,10 @@ static bool update_tree(Tree *a, const UiA11yNode *nodes, uint64_t count,
         PlasmaNode *node = a->order->pdata[i];
         PlasmaNode *parent = g_hash_table_lookup(a->nodes, &node->parent_id);
         if (!parent || parent == node) parent = a->frame;
+        if (node->label_for) {
+            PlasmaNode *control = g_hash_table_lookup(a->nodes, &node->label_for);
+            if (control && !control->labelled_by) control->labelled_by = node->id;
+        }
         if (parent->alert && node->busy_label) parent->busy = true;
         place(node, parent, parent->next_child++);
     }
