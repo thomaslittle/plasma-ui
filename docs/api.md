@@ -526,7 +526,7 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `card_style(p)` | Rounded, borderless surface for a Blood row or column. The caller chooses padding. |
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
-| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. |
+| `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. |
 | `toggle(key, label, spec, p, move msg, name)` | [Controlled two-state button](#controlled-toggle). The final argument is optional. |
 | `level(key, value, spec, p, label, formatted)` | [Read-only normalized level](#level-indicators). Label and formatted value are optional. |
 | `slider(key, label, value, formatted, spec, p, change)` | [Controlled horizontal or vertical slider](#controlled-slider). The callback constructs a proposal from an `f32`. |
@@ -551,6 +551,17 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | `search_select_editor(key, label, items, selected, open, search, editor, p, send, edit)` | The same picker with a persistent `ui.TextField` and a `ui.FieldChange` message. This is the gallery's path for frequent edits. |
 | `picker(key, label, current, index, count, p, pick)` | Full display name and zero-based `u64` index/count. Previous and Next wrap. A single item disables both. Missing or stale selections show a message. Long names wrap onto additional lines. |
 | `activity(key, label, unit, samples, p, plot_width = 0.0)` | Responsive bar chart of the most recent 40 unsigned 64-bit samples. Text exposes the latest and peak values. An empty list shows “No samples”. |
+
+### Quiet buttons on a custom surface
+
+The gallery uses this for Reset. A transparent button keeps the theme hover fill and focus treatment.
+
+```blood
+let quiet = plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }
+plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet },p,.Reset)
+```
+
+![Default, transparent and disabled buttons at both densities in dark, light and high contrast. Reset has keyboard focus in the first row.](quiet-buttons.png)
 
 Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
 

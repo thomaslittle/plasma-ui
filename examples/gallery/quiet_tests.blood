@@ -1,0 +1,60 @@
+namespace gallery.tests
+
+test "quiet overrides keep themed focus, disabled ink and other actions intact" {
+    for mode in [plasma.ThemeMode.Light,.Dark,.HighContrast,.System] {
+        for density in [plasma.Density.Regular,.Compact] {
+            let p = plasma.Theme { mode, density }.palette()
+            let v = ui.View.new<u64>(16,440.0,200.0)
+            let quiet = plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.focus) }
+            let spec = plasma.ButtonSpec { kind: .Quiet, quiet }
+            plasma.button(mut v,"base","Base",.Quiet,p,1)
+            plasma.button_with(mut v,"reset","Reset",spec,p,2)
+            plasma.button_with(mut v,"disabled","Reset",plasma.ButtonSpec { disabled: true, ..spec },p,3)
+            plasma.button_with(mut v,"save","Save",plasma.ButtonSpec { kind: .Primary, quiet },p,4)
+            let base = v.decl.style_of(0)
+            let reset = v.decl.style_of(1)
+            let disabled = v.decl.style_of(2)
+            let save = v.decl.style_of(3)
+            assert base.bg == .Some(plasma.ink(p.surface)) && base.font.face == ui.FACE_MEDIUM
+            assert reset.bg == .Some(ui.Color.clear()) && reset.border == .Some(ui.Color.clear())
+            assert reset.color == .Some(plasma.ink(p.focus)) && reset.font.face == ui.FACE_REGULAR
+            assert reset.hover_bg == .Some(plasma.ink(p.hover)) && reset.pressed_border == base.pressed_border
+            assert disabled.color == .Some(plasma.ink(p.disabled_ink())) && disabled.hover_bg == disabled.bg
+            assert save.bg == .Some(plasma.ink(p.accent)) && save.font.face == ui.FACE_MEDIUM
+        }
+    }
+}
+
+priv fn quiet_pair(s: u64, mut v: ui.View<u64>) {
+    let _ = s
+    let p = plasma.Palette {}
+    let quiet = plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }
+    v.row("row",ui.Box {}) { mut v =>
+        plasma.button_with(mut v,"off","Disabled",plasma.ButtonSpec { kind: .Quiet, quiet, disabled: true },p,10)
+        plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet },p,1)
+    }
+}
+
+priv fn quiet_count(mut s: u64, move n: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    s += n
+    move cmds
+}
+
+test "transparent buttons skip disabled actions in a narrow row" {
+    let s = 0u64
+    let w = ui.Scene.new<u64>(180.0,40.0)
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},quiet_pair)
+    w.input_with(mut s,.Key { key: .Tab },quiet_pair,quiet_count)
+    w.input_with(mut s,.Key { key: .Enter },quiet_pair,quiet_count)
+    assert s == 1
+    for key in ["off","reset"] {
+        let r = w.rect_of(ui.key("row").child(key)) ?? ui.Rect.zero()
+        assert r.w >= plasma.MIN_TARGET && r.h >= plasma.MIN_TARGET && r.right() <= 180.0
+        let x = r.x+r.w*0.5
+        let y = r.y+r.h*0.5
+        w.input_with(mut s,.Down { x,y },quiet_pair,quiet_count)
+        w.input_with(mut s,.Up { x,y },quiet_pair,quiet_count)
+    }
+    assert s == 2
+}

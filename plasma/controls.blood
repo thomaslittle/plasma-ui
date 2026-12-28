@@ -58,7 +58,15 @@ pub fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
 pub enum Action { Primary, Normal, Quiet, Danger, Warning }
 
 @derive(Copy)
+pub struct QuietStyle {
+    transparent: bool = false
+    face: u8 = ui.FACE_MEDIUM
+    text: Option<u32> = .None
+}
+
+@derive(Copy)
 pub struct ButtonSpec {
+    quiet: QuietStyle = QuietStyle {}
     kind: Action = .Normal
     width: ui.Sizing = .Hug
     height: f32 = 0.0
@@ -70,21 +78,23 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: Action, p: P
 }
 
 pub fn button_with<Msg>(mut v: ui.View<Msg>, key: str, label: str, spec: ButtonSpec, p: Palette, move msg: Msg) {
+    let quiet = spec.kind is .Quiet
+    let clear = quiet && spec.quiet.transparent
     let fill = if spec.disabled { p.control } else { match spec.kind {
         .Primary => p.accent, .Danger => p.danger_fill, .Warning => p.warning, .Normal => p.control, .Quiet => p.surface
     } }
     let fg = if spec.disabled { p.disabled_ink() } else { match spec.kind {
-        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, _ => p.text
+        .Primary => p.active_thumb, .Danger => p.danger_text, .Warning => p.warning_text, .Quiet => spec.quiet.text ?? p.text, _ => p.text
     } }
     let m = p.metrics()
     let h = m.height(spec.height)
     let style = v.style(ui.Style {
-        bg: .Some(ink(fill)), color: .Some(ink(fg)), radius: p.tokens.corners.control,
-        border: .Some(ink(if spec.kind is .Normal && !spec.disabled { p.border } else { fill })), border_w: p.tokens.interaction.stroke,
+        bg: .Some(if clear { ui.Color.clear() } else { ink(fill) }), color: .Some(ink(fg)), radius: p.tokens.corners.control,
+        border: .Some(if clear { ui.Color.clear() } else if spec.kind is .Normal && !spec.disabled { ink(p.border) } else { ink(fill) }), border_w: p.tokens.interaction.stroke,
         pressed_border: .Some(ink(if spec.kind is .Normal || spec.kind is .Quiet { p.focus } else { fg })),
-        hover_bg: .Some(if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
+        hover_bg: .Some(if spec.disabled && clear { ui.Color.clear() } else if spec.disabled { ink(fill) } else if spec.kind is .Normal || spec.kind is .Quiet { ink(p.hover) }
             else { p.filled_hover(fill,fg) }),
-        font: ui.Font.aligned(p.tokens.type_scale.body,ui.FACE_MEDIUM,.Center),
+        font: ui.Font.aligned(p.tokens.type_scale.body,if quiet { spec.quiet.face } else { ui.FACE_MEDIUM },.Center),
         pad: ui.Insets.xy(m.action_pad,p.tokens.type_scale.button_inset(h))
     })
     v.button_box(key,label,spec.width,.Fixed(h),style,move msg)

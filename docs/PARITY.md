@@ -130,7 +130,7 @@ Finish action, selection and content primitives so later composites share disabl
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Button | G B S | PARTIAL | Five action kinds and disabled behavior exist. Add icon-only naming, loading, sizing and focus variants. |
+| Button | G B S | PARTIAL | Five action kinds, disabled behavior and [quiet button styling](../examples/gallery/quiet_tests.blood) exist. Add icon-only naming, loading, sizing and focus variants. |
 | Button Group | S | MISSING | Compose joined actions with consistent borders and keyboard movement. |
 | Toggle | G B S R | HAVE | [Controlled Mute](slider.md#mute-toggle) covers both states, stable names, keyboard, pointer, contrast and disabled behavior. The [Linux bridge](toggle.md) exposes pressed state on activation and refocus. See [captures](screenshots/README.md#toggle) and [cost](toggle.md#cost). |
 | Toggle Group | B S R | PARTIAL | Segments cover one required choice. Add multi-select, optional clearing, orientation and roving focus. |

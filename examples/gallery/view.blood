@@ -239,7 +239,10 @@ priv fn workspace(s: State, mut v: ui.View<Msg>, p: plasma.Palette) {
                             .Compact(!s.compact),"Compact density")
                         v.spacer("gap",.Fixed(p.metrics().stack),.Fixed(1.0))
                     }
-                    if !s.focus.view.active { plasma.button(mut v,"reset","Reset",.Quiet,p,.Reset) }
+                    if !s.focus.view.active {
+                        let quiet = plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }
+                        plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet },p,.Reset)
+                    }
                 }
                 plasma.rule(mut v,"header-line",p)
                 let box = ui.Box { w: .Fill,h: .Fill,pad }
