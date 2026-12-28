@@ -669,6 +669,16 @@ let spec = plasma.SliderSpec {
 plasma.slider(mut v,"gain",name,value,display,spec,p,{ n => .Gain(i,n) })
 ```
 
+Set `SliderSpec.style` to change the rail and thumb. The Balance control in the gallery uses a round thumb.
+
+```blood
+let style = plasma.SliderStyle { round: true, fill: .Some(p.text), detail: .Some(p.background) }
+plasma.slider(mut v,"balance","Balance",m.balance,display,
+    plasma.SliderSpec { length: width-142.0, min: -50.0, max: 50.0, step: 1.0, style },p,{ value => .Balance(value) })
+```
+
+The defaults for `rail`, `fill`, `thumb` and `detail` are the palette's track, accent, text and surface colors. The detail draws the grip stripe or the rim of the 14-point round thumb. Disabled sliders keep the chosen shape and use the disabled palette. Choose overrides with enough contrast in each theme. The shape keeps the same travel, hit area and value mapping.
+
 Pass a stable key, accessible name and current `f32` value. Supply the formatted value separately, including any unit or special label at the minimum. The message constructor must be pure. Blood can call it during draw and event probes. Apply proposals in the application's update function. The next draw reflects the value the application accepts. Ignore unchanged proposals before doing I/O, including activation at the upper stop.
 
 - The default is horizontal, left to right in LTR and mirrored in RTL. Vertical values increase upward. `length` defaults to 160 points with a 32-point minimum. Thickness is 28 points in Regular and 24 in Compact.

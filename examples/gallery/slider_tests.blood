@@ -66,7 +66,6 @@ test "mixer exposes a stable name, units and slider range and skips the disabled
     }
 }
 
-@derive(Copy)
 priv struct RangeModel {
     spec: plasma.SliderSpec
     value: f32 = 0.0

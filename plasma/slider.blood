@@ -14,10 +14,21 @@ pub fn slider_travel(length: f32) -> f32 {
     slider_length(length)-2.0*SLIDER_END_INSET
 }
 
+/// Override the active rail and grip colors without changing input or travel.
+@derive(Copy)
+pub struct SliderStyle {
+    round: bool = false
+    rail: Option<u32> = .None
+    fill: Option<u32> = .None
+    thumb: Option<u32> = .None
+    detail: Option<u32> = .None
+}
+
 /// A single controlled value. Length is the long axis in logical points.
 /// A zero step gives continuous pointer input and one-percent key steps.
 @derive(Copy)
 pub struct SliderSpec {
+    style: SliderStyle = SliderStyle {}
     min: f32 = 0.0
     max: f32 = 1.0
     step: f32 = 0.0
@@ -153,11 +164,20 @@ pub fn slider<Msg>(mut v: ui.View<Msg>, key: str, label: str, value: f32, format
             let end = s.length-start
             let at = start+(end-start)*ratio
             let center = cross*0.5
-            let fill = if s.disabled { p.track } else { p.accent }
-            stroke(mut c,s.vertical,start,end,center,4.0,if s.disabled { p.outline } else { p.track })
+            let rail = if s.disabled { p.outline } else { s.style.rail ?? p.track }
+            let fill = if s.disabled { p.track } else { s.style.fill ?? p.accent }
+            let thumb = if s.disabled { p.disabled_ink() } else { s.style.thumb ?? p.text }
+            let detail = if s.disabled { p.surface } else { s.style.detail ?? p.surface }
+            stroke(mut c,s.vertical,start,end,center,4.0,rail)
             stroke(mut c,s.vertical,start,at,center,4.0,fill)
-            stroke(mut c,!s.vertical,center-4.0,center+4.0,at,10.0,if s.disabled { p.disabled_ink() } else { p.text })
-            stroke(mut c,!s.vertical,center-4.0,center+4.0,at,2.0,p.surface)
+            if s.style.round {
+                // A short centerline keeps both round caps visible at the stops.
+                stroke(mut c,!s.vertical,center-0.01,center+0.01,at,14.0,detail)
+                stroke(mut c,!s.vertical,center-0.01,center+0.01,at,12.0,thumb)
+            } else {
+                stroke(mut c,!s.vertical,center-4.0,center+4.0,at,10.0,thumb)
+                stroke(mut c,!s.vertical,center-4.0,center+4.0,at,2.0,detail)
+            }
         }
         v.decorative()
     }

@@ -225,7 +225,7 @@ Make field behavior reliable with native input and validation before adding more
 
 | Capability | Reference | Plasma | Evidence or next acceptance gap |
 |---|---|---|---|
-| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys and disabled states. Add a two-thumb interval and [desktop slider semantics](slider.md#desktop-accessibility). |
+| Slider | G B S R | PARTIAL | [Controlled single-value sliders](slider.md) work on both axes with pointer capture, step, wheel, keys, disabled states and [grip and rail styles](api.md#controlled-slider). Add a two-thumb interval and [desktop slider semantics](slider.md#desktop-accessibility). |
 | Rating | G | MISSING | Provide clearable rating, read-only mode and keyboard movement. |
 | Color Picker | G B | MISSING | Offer channel entry, swatches, contrast and alpha handling. |
 

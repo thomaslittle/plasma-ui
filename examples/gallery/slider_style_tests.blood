@@ -1,0 +1,53 @@
+namespace gallery.tests
+
+test "slider styles paint both axes in both densities and leave disabled colors alone" {
+    for mode in [plasma.ThemeMode.Light,.Dark,.HighContrast] {
+        for density in [plasma.Density.Regular,.Compact] {
+            for vertical in [false,true] {
+                let p = plasma.Theme { mode, density }.palette()
+                let v = ui.View.new<f32>(32,640.0,640.0)
+                let style = plasma.SliderStyle { round: true, rail: .Some(0xff0000u32), fill: .Some(0x00ff00u32),
+                    thumb: .Some(0x0000ffu32), detail: .Some(0xffffffu32) }
+                let base = plasma.SliderSpec { vertical }
+                plasma.slider(mut v,"base","Base",0.5,"50%",base,p,{ n => n })
+                plasma.slider(mut v,"custom","Custom",0.5,"50%",plasma.SliderSpec { style, ..base },p,{ n => n })
+                plasma.slider(mut v,"off","Off",0.5,"50%",plasma.SliderSpec { disabled: true, ..base },p,{ n => n })
+                plasma.slider(mut v,"locked","Locked",0.5,"50%",plasma.SliderSpec { disabled: true, style, ..base },p,{ n => n })
+                assert v.decl.strokes.len() == 16
+                let strokes = v.decl.strokes
+                assert std.simd.f32x4.lane(strokes[2].end_w,2) == 5.0 && std.simd.f32x4.lane(strokes[3].end_w,2) == 1.0
+                assert std.simd.f32x4.lane(strokes[6].end_w,2) == 7.0 && std.simd.f32x4.lane(strokes[7].end_w,2) == 6.0
+                for i in 0..3 {
+                    for j in 0..3 {
+                        let stroke = if i == 2 { 7u64 } else { 4+i }
+                        assert std.simd.f16x4.to_array(strokes[stroke].ink)[j].to_f32() == (if i == j { 1.0f32 } else { 0.0f32 })
+                        assert std.simd.f16x4.to_array(strokes[6].ink)[j].to_f32() == 1.0
+                    }
+                }
+                for i in 0..4 {
+                    let custom = if i < 2 { 12+i } else { 17-i }
+                    for j in 0..4 {
+                        assert std.simd.f16x4.to_array(strokes[8+i].ink)[j].to_f32() == std.simd.f16x4.to_array(strokes[custom].ink)[j].to_f32()
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "round thumbs leave room at both ends of the shortest track" {
+    for vertical in [false,true] {
+        for value in [0.0f32,1.0f32] {
+            let v = ui.View.new<f32>(8,32.0,32.0)
+            let style = plasma.SliderStyle { round: true }
+            let spec = plasma.SliderSpec { vertical, length: 32.0, style }
+            plasma.slider(mut v,"short","Short",value,"",spec,plasma.Palette {},{ n => n })
+            let ring = v.decl.strokes[v.decl.strokes.len()-2]
+            let pos = std.simd.f32x4.to_array(ring.ctrl)
+            let at = if vertical { pos[1u64] } else { pos[0u64] }
+            assert at == (if vertical { 24.0-16.0*value } else { 8.0+16.0*value })
+            let radius = std.simd.f32x4.lane(ring.end_w,2)
+            assert at-radius >= 0.0 && at+radius <= 32.0
+        }
+    }
+}

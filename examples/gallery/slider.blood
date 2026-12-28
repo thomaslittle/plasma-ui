@@ -77,8 +77,9 @@ fn slider_example(m: Mixer, mut v: ui.View<Msg>, p: plasma.Palette, width: f32) 
             v.decorative()
             let n = m.balance.to_i32()
             let display = if n == 0 { "Center" } else if n < 0 { "L ${-n}" } else { "R ${n}" }
+            let style = plasma.SliderStyle { round: true, fill: .Some(p.text), detail: .Some(p.background) }
             plasma.slider(mut v,"balance","Balance",m.balance,display,
-                plasma.SliderSpec { length: width-142.0, min: -50.0, max: 50.0, step: 1.0 },p,{ value => .Balance(value) })
+                plasma.SliderSpec { length: width-142.0, min: -50.0, max: 50.0, step: 1.0, style },p,{ value => .Balance(value) })
             v.space()
             v.text("value",display,readout)
             v.decorative()
