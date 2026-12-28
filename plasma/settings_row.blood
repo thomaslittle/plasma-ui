@@ -1,0 +1,28 @@
+namespace plasma
+
+/// Label and optional detail with a caller-owned trailing control. The
+/// control keeps its own accessible name, input bindings and disabled state.
+pub struct SettingsRow {
+    label: str
+    detail: str = ""
+    row_min: f32 = 320.0
+}
+
+@inline
+pub fn SettingsRow.render<Msg>(s: SettingsRow, mut v: ui.View<Msg>, key: str, space: Container,
+    p: Palette, control: |mut ui.View<Msg>, Axis| -> ()) {
+    let title = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
+    let note = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let flow = Adaptive { row_min: s.row_min, row_gap: p.tokens.space.block, column_gap: p.metrics().stack }
+    space.adaptive(mut v,key,flow) { mut v,axis =>
+        v.col("copy",ui.Box { w: .Fill, gap: p.tokens.space.seam, justify: .Center,
+            min_h: p.metrics().control }) { mut v =>
+            v.text_box("label",s.label,.Fill,.Hug,title)
+            if s.detail.len != 0 { v.text_box("detail",s.detail,.Fill,.Hug,note) }
+        }
+        let width: ui.Sizing = if axis is .Horizontal { .Hug } else { .Fill }
+        v.col("trailing",ui.Box { w: width, max_w: space.width(), justify: .Center }) { mut v =>
+            control(mut v,axis)
+        }
+    }
+}

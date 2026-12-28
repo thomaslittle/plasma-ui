@@ -671,6 +671,21 @@ To animate a switch, initialize `Transition.rest(checked)`, advance it with `.Co
 
 See the [gallery](../examples/gallery/motion.blood) and [geometry and accessibility tests](../examples/gallery/transition_tests.blood).
 
+## Settings row
+
+Use [SettingsRow](../plasma/settings_row.blood) for a label, optional detail and a trailing control. The **Switch** page pairs a description with **Restore defaults**. For a switch that activates from anywhere in its row, use `switch_row`.
+
+```blood
+let row = plasma.SettingsRow { label: "Keyboard", detail: "Choose a layout.", row_min: 340.0 }
+row.render(mut v,"keyboard",plasma.Container.new(inner),p) { mut v,_axis =>
+    plasma.button(mut v,"choose","Choose layout",.Normal,p,.Choose)
+}
+```
+
+Pass the parent’s actual width in logical points. At `row_min` and above the trailing slot hugs its content. Below that width it stacks below the text and offers the full width. Choose a threshold that leaves room for the longest translated control. The callback receives the axis so a field can use a fixed width in a row and fill a column. Keep the same key across layouts.
+
+The row adds no activation, focus stop or disabled state. Give the trailing control its own accessible name and apply its disabled state there. The [tests](../examples/gallery/settings_row_tests.blood) exercise buttons and text input in both directions and densities.
+
 ## Controlled Toggle
 
 The [local Toggle trial](slider.md#mute-toggle) shares the Slider gallery page. The application owns a boolean and decides how to update it. Changing the label to describe the opposite action would change the accessible name. Keep it stable, using the optional name to distinguish repeated buttons.

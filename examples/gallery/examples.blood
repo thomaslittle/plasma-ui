@@ -196,6 +196,12 @@ fn examples(s: State, mut v: ui.View<Msg>, p: plasma.Palette, inner: f32) {
         }
     }
     if picker && s.choosing { return }
+    if s.page == 4 && !s.motion.active {
+        let defaults = plasma.SettingsRow { label: "Default settings", detail: "Turn on the keyboard and end the session." }
+        defaults.render(mut v,"defaults",space,p) { mut v,_axis =>
+            plasma.button(mut v,"restore","Restore defaults",.Normal,p,.Reset)
+        }
+    }
     plasma.rule(mut v,"usage-line",p)
     v.row("source",ui.Box { h: .Fixed(42.0),align: .Center }) { mut v =>
         v.text("title","Usage",label)
