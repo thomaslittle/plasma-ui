@@ -170,7 +170,7 @@ Finish action, selection and content primitives so later composites share disabl
 |---|---|---|---|
 | Separator | S R | PARTIAL | rule draws horizontally. Add vertical and meaningful versus decorative variants. |
 | Aspect Ratio | S R | MISSING | Constrain children while respecting parent sizes. |
-| Card | S | PARTIAL | card_style supplies a background. Add composable title, body and actions. |
+| Card | S | PARTIAL | card_style supplies a surface with an optional edge. Add composable title, body and actions. |
 | Group Box | G | MISSING | Associate a labelled boundary with related controls. |
 | Description List | G | MISSING | Pair terms and values in responsive layouts. |
 | Item | S | MISSING | Standardize media, text, trailing actions and selection. |

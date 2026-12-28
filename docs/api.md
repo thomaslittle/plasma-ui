@@ -546,7 +546,8 @@ Use the `plasma` namespace. Each call in the table takes `mut v: ui.View<Msg>` b
 | Call after the view argument | Behavior |
 | --- | --- |
 | `type_style(size, face, color)` | Text style using a `u8` face and RGB color. |
-| `card_style(p)` | Rounded, borderless surface for a Blood row or column. The caller chooses padding. |
+| `card_style(p, edge = .None)` | Rounded surface for a Blood row or column. The caller chooses padding and an optional border color. |
+| `card_surface(p, edge = .None)` | The same unregistered `ui.Style` for callers that need to add clipping or hover behavior. |
 | `rule(key, p)` | Thin horizontal divider. |
 | `button(key, label, kind, p, move msg)` | Label-width action. `Action` accepts `.Primary`, `.Normal`, `.Quiet`, `.Danger` and `.Warning`. |
 | `button_with(key, label, spec, p, move msg)` | `ButtonSpec` takes `kind`, `width` (`ui.Sizing`), `height` and `disabled`. Defaults are Normal, Hug, theme height and enabled. Positive heights have a 24-point minimum. For .Quiet only, set `quiet: plasma.QuietStyle { transparent: true, face: ui.FACE_REGULAR, text: .Some(p.text) }` to show the parent surface at rest. By default the fill is `p.surface`, the face is medium and the text uses `p.text`. Disabled ink takes precedence. Choose text with sufficient contrast against both the parent and `p.hover`. |
@@ -585,6 +586,15 @@ plasma.button_with(mut v,"reset","Reset",plasma.ButtonSpec { kind: .Quiet, quiet
 ```
 
 ![Default, transparent and disabled buttons at both densities in dark, light and high contrast. Reset has keyboard focus in the first row.](quiet-buttons.png)
+
+### Card edges
+
+The token gallery keeps the inherited card borderless and outlines the local sample. Both cards use the panel radius and card shadow. A supplied edge uses the interaction stroke width, even when the color is transparent.
+
+```blood
+let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
+let style = plasma.card_style(mut v,p,edge)
+```
 
 Message factories such as `pick` run when the view is built. Keep them free of side effects. Activation delivers a prepared message. Always recheck application permissions and device availability before starting a session.
 

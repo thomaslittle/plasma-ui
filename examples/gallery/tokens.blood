@@ -30,7 +30,8 @@ pub fn TokenDemo.palette(demo: TokenDemo, p: plasma.Palette) -> plasma.Palette {
 priv fn token_sample(demo: TokenDemo, mut v: ui.View<Msg>, p: plasma.Palette, i: u64) {
     let title = plasma.type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.text)
     let note = plasma.type_style(mut v,p.tokens.type_scale.caption,ui.FACE_REGULAR,p.muted)
-    let style = plasma.card_style(mut v,p)
+    let edge: Option<ui.Color> = if i == 0 { .None } else { .Some(plasma.ink(p.outline)) }
+    let style = plasma.card_style(mut v,p,edge)
     let preset = if i == 0 { 0u64 } else { demo.preset }
     let metrics = ["12 pt text   ·   8 gap   ·   4 radius","12 pt text   ·   4 gap   ·   0 radius","13 pt text   ·   10 gap   ·   9 radius"]
     let pad = if p.density is .Compact { p.tokens.space.inline_gap } else { p.tokens.space.block }
