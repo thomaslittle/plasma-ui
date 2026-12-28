@@ -1,0 +1,47 @@
+namespace gallery.tests
+
+test "keyboard drop skips unavailable destinations and rejects stale or replayed drops" {
+    let d = plasma.KeyboardDrag.new()
+    let a = plasma.DropSite { id: 33 }
+    let b = plasma.DropSite { id: 12 }
+    let off = plasma.DropSite { id: 4, disabled: true }
+    assert d.route(.PickUp,7,1,[off]) is .None && d.destination() is .None
+    assert d.route(.PickUp,7,1,[a,a]) is .None
+    assert d.route(.PickUp,7,1,[a,off,b]) is .Grab(7,false)
+    assert d.route(.Next,7,1,[a,off,b]) is .None && d.destination() is .Some(12)
+    assert d.route(.Next,7,1,[a,off,b]) is .None && d.destination() is .Some(12)
+    assert d.route(.Drop,7,1,[b,a]) is .Drop(7,12)
+    assert d.route(.Drop,7,1,[b,a]) is .None
+    assert d.route(.PickUp,7,1,[b,a]) is .Grab(7,false)
+    assert d.route(.Drop,7,2,[b,a]) is .Cancel
+    assert d.route(.PickUp,7,2,[b,a]) is .Grab(7,false)
+    assert d.route(.Drop,7,2,[a]) is .Cancel
+    assert d.route(.PickUp,7,2,[a]) is .Grab(7,false)
+    assert d.route(.Drop,8,2,[a]) is .Cancel
+}
+
+test "keyboard pickup announces its target and preserves the source on cancel and drop" {
+    for compact in [false,true] {
+        let s = gallery.State { page: gallery.KEYBOARD, compact }
+        let w = ui.Scene.new<gallery.Msg>(900.0,860.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+        let id = gallery.sample_id(gallery.KEYBOARD).child("move-file")
+        w.input_with(mut s,.Focus(id),gallery.draw,gallery.on)
+        for key in [ui.KeyIn.Space,.Down,.Up,.End,.Home,.Escape,.Enter,.Down,.Enter] {
+            w.input_with(mut s,.Key { key },gallery.draw,gallery.on)
+            let _ = w.step_with(s,mut sh,ui.OutlineText {},gallery.draw)
+            assert w.focused() == id
+            let (_,message) = s.feedback()
+            if key is .Space || key is .Home || key is .Up { assert std.text.contains(message,"Drafts") }
+            if key is .Down || key is .End { assert std.text.contains(message,"Archive") }
+            if key is .Escape { assert s.keys.file.folder == 0 && std.text.contains(message,"cancelled") }
+        }
+        assert s.keys.file.folder == 2 && s.keys.file.drag.destination() is .None
+        assert std.text.contains(w.a11y.speak(id),"Moved Notes to Archive")
+        w.input_with(mut s,.Activate { id },gallery.draw,gallery.on)
+        assert s.keys.file.drag.destination() is .Some(0)
+        s.update(.Page(1))
+        assert s.keys.file.drag.destination() is .None
+    }
+}

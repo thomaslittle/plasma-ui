@@ -1,0 +1,82 @@
+namespace plasma
+
+@derive(Copy)
+pub struct DropSite {
+    id: u64
+    disabled: bool = false
+}
+
+@derive(Copy)
+pub enum DragKey { PickUp, Previous, Next, First, Last, Drop, Cancel }
+
+/// The source keeps focus. Use stable, unique destination IDs in reading order.
+/// As with DragSession, advance revision when eligibility or membership changes.
+@derive(Copy)
+pub struct KeyboardDrag {
+    priv source: u64 = 0
+    priv revision: u64 = 0
+    priv target: Option<u64> = .None
+}
+
+pub fn KeyboardDrag.new() -> KeyboardDrag { KeyboardDrag {} }
+
+pub fn KeyboardDrag.destination(d: KeyboardDrag) -> Option<u64> { d.target }
+
+pub fn KeyboardDrag.cancel(mut d: KeyboardDrag) { d = KeyboardDrag {} }
+
+priv fn available(sites: [DropSite], id: u64) -> bool {
+    let found = false
+    for site in sites {
+        if site.id == id {
+            if found || site.disabled { return false }
+            found = true
+        }
+    }
+    found
+}
+
+/// Only Drop commits. Replayed drops and movement while idle do nothing.
+pub fn KeyboardDrag.route(mut d: KeyboardDrag, key: DragKey, source: u64, revision: u64,
+    sites: [DropSite]) -> DragAction {
+    if d.target is .Some(id) {
+        if key is .Cancel || d.source != source || d.revision != revision || !available(sites,id) {
+            d.cancel()
+            return .Cancel
+        }
+        if key is .Drop {
+            d.cancel()
+            return .Drop(source,id)
+        }
+        if key is .PickUp { return .None }
+    } else if !(key is .PickUp) { return .None }
+
+    let reverse = key is .Previous || key is .Last
+    let seek = key is .Next || key is .Previous
+    for i in 0..sites.len() {
+        let site = sites[if reverse { sites.len()-1-i } else { i }]
+        if seek {
+            if d.target is .Some(id) && site.id == id { seek = false }
+            continue
+        }
+        if site.disabled || !available(sites,site.id) { continue }
+        d.target = .Some(site.id)
+        if key is .PickUp {
+            d.source = source
+            d.revision = revision
+            return .Grab(source,false)
+        }
+        return .None
+    }
+    .None
+}
+
+/// Apply immediately after the source button. Its ordinary activation handles
+/// pickup and drop for keyboard, pointer and accessibility clients alike.
+pub fn KeyboardDrag.bind<Msg>(d: KeyboardDrag, mut v: ui.View<Msg>, send: |DragKey| -> Msg) {
+    if d.target is .None { return }
+    v.on_key(.Up,ui.Mods {},send(.Previous))
+    v.on_key(.Down,ui.Mods {},send(.Next))
+    v.on_key(.Home,ui.Mods {},send(.First))
+    v.on_key(.End,ui.Mods {},send(.Last))
+    v.on_key(.Escape,ui.Mods {},send(.Cancel))
+}

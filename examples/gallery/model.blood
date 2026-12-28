@@ -107,6 +107,7 @@ pub fn State.feedback(s: State) -> (plasma.AnnouncementKind,str) {
         if s.alert.phase() is .Failed { return (.Validation,FAILED) }
         if s.root.depth() == 0 && s.decision == 4 { return (.Status,"Sample history cleared.") }
     }
+    if s.page == KEYBOARD { return (.Status,s.keys.file.status()) }
     if s.page == 6 { return (.Status,s.connection()) }
     if s.page == 5 && s.value.trim().len == 0 { return (.Validation,REQUIRED_NAME) }
     if s.page == OVERLAY && s.configuring { return (.Validation,s.draft.issue()) }
@@ -146,6 +147,7 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .Mute(i) => if s.page == SLIDER && i < 3 { s.mixer.muted[i] = !s.mixer.muted[i] }
         .Balance(n) => if s.page == SLIDER { s.mixer.balance = n }
         .Page(i) => if i <= SLIDER {
+            s.keys.file.drag.cancel()
             s.focus.inline = plasma.FocusTrap.new()
             s.focus.view = PopoverDemo {}
             s.focus.placement = PlacementDemo {}
@@ -314,7 +316,7 @@ pub fn State.matches(s: State, i: u64) -> bool {
     (i == 4 && std.text.contains("motion transition animation",q)) ||
     (i == SLIDER && std.text.contains("fader gain volume mixer mute level indicator meter",q)) ||
     (i == FOCUS && std.text.contains("popover popup placement collision anchor flip shift portal detached layer dismissable dismissible outside stack dialog pin shortcut sheet",q)) ||
-    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
+    (i == KEYBOARD && std.text.contains("shortcuts mnemonics roving focus drag and drop",q)) || (i == MANAGEMENT && std.text.contains("focus manager root view layer slot",q)) || std.text.contains(std.text.ascii_lower_str(title(i)),q)
 }
 
 pub fn State.preferences(s: State) -> plasma.Theme {

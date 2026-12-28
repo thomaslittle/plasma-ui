@@ -712,6 +712,16 @@ Pass a stable key, accessible name and current `f32` value. Supply the formatted
 - Focus `plasma.slider_id(root)` or use Tab. Arrows move one step, Page Up and Page Down move ten, Home and End reach the bounds. Enter, Space and accessible activation propose a single increment. Disabled controls skip Tab and reject input.
 - The control emits `describe_range` and the supplied text. Blood 0.0.24 exposes the button role in the generic desktop tree. See the [desktop accessibility boundary](slider.md#desktop-accessibility).
 
+## Keyboard drag and drop
+
+Open **Keyboard navigation → Move Notes** in the gallery. Enter or Space picks up the file. Up and Down move between folders. Home and End choose the first and last available destinations. Enter or Space drops the file. Escape cancels. The source button keeps focus, so Tab still exits normally.
+
+Use [KeyboardDrag](../plasma/keyboard_drag.blood) with the same stable IDs and `DragAction` handler as a [pointer drag](#in-window-drag-and-drop). Keep one session per active source. Supply unique `DropSite` IDs in reading order and disable invalid destinations. Reordering preserves the current target. Change the revision when membership or eligibility changes. Cancel the session on teardown, loss of the source or a switch to pointer dragging.
+
+Use the source button's ordinary activation for `.PickUp` while idle and `.Drop` while holding an item. Call `drag.bind` immediately after the button. Route each event against the current source, revision and sites. Snapshot the selection on `.Grab`, announce `destination()` as it changes and commit only on `.Drop`. A cancelled or repeated drop cannot move anything. If there are no valid destinations, disable the button and explain why.
+
+See the [gallery integration](../examples/gallery/keyboard_drag.blood) and [keyboard and model tests](../examples/gallery/keyboard_drag_tests.blood).
+
 ## In-window drag and drop
 
 The [working-tree trial](gestures.md) uses a controlled `plasma.DragSession {}`. In a stable `View.on_input` handler, call `plasma.drag_input(move event,session.active)`. Return `.Send` with the resulting `DragInput` for a handled event or `.Pass` when it returns `.None`. Blood captures a consumed down. Keep application updates out of the input closure.

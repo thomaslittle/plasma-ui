@@ -1,0 +1,43 @@
+namespace gallery
+
+@derive(Copy)
+pub struct FileMove {
+    drag: plasma.KeyboardDrag = plasma.KeyboardDrag.new()
+    folder: u64 = 0
+    cancelled: bool = false
+    moved: bool = false
+}
+
+priv fn folder_name(id: u64) -> str {
+    match id { 0 => "Inbox", 1 => "Drafts", _ => "Archive" }
+}
+
+fn FileMove.status(file: FileMove) -> str {
+    if file.drag.destination() is .Some(id) { return "Move Notes to ${folder_name(id)}. Up or Down changes folder. Enter drops. Escape cancels." }
+    if file.cancelled { return "Move cancelled. Notes is still in ${folder_name(file.folder)}." }
+    if file.moved { return "Moved Notes to ${folder_name(file.folder)}." }
+    ""
+}
+
+fn FileMove.apply(mut file: FileMove, key: plasma.DragKey) {
+    let sites = [plasma.DropSite { id: 0, disabled: file.folder == 0 },
+        plasma.DropSite { id: 1, disabled: file.folder == 1 },plasma.DropSite { id: 2, disabled: file.folder == 2 }]
+    match file.drag.route(key,7,file.folder,sites) {
+        .Drop(_,id) => { file.folder = id; file.moved = true; file.cancelled = false }
+        .Cancel => file.cancelled = true
+        _ => ()
+    }
+}
+
+priv fn move_file(key: plasma.DragKey) -> Msg { .Keys(.MoveFile(key)) }
+
+fn file_example(file: FileMove, mut v: ui.View<Msg>, p: plasma.Palette) {
+    let hint = plasma.type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.muted)
+    let active = file.drag.destination() is .Some(_)
+    let label = if active { "Drop Notes" } else { "Move Notes" }
+    plasma.button(mut v,"move-file",label,.Normal,p,move_file(if active { .Drop } else { .PickUp }))
+    file.drag.bind(mut v,move_file)
+    let help = if !active && !file.moved && !file.cancelled { "Notes is in Inbox. Press Enter or Space to pick it up." } else { file.status() }
+    v.describe(0u8,help)
+    v.text_box("destination",help,.Fill,.Hug,hint)
+}

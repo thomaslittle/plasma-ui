@@ -1,11 +1,11 @@
 namespace gallery
 
 @derive(Copy)
-pub enum KeyAction { Navigate(plasma.NavEvent), Axis, Direction, Activation, Wrap }
+pub enum KeyAction { MoveFile(plasma.DragKey), Navigate(plasma.NavEvent), Axis, Direction, Activation, Wrap }
 
-@derive(Copy)
 pub struct KeyboardDemo {
     focus: plasma.RovingFocus = plasma.RovingFocus {}
+    file: FileMove = FileMove {}
     selected: u64 = 0
     vertical: bool = false
     rtl: bool = false
@@ -42,6 +42,7 @@ priv fn tools() -> [plasma.FocusTarget;4] {
 
 fn KeyboardDemo.handle(mut demo: KeyboardDemo, event: KeyAction, mut cmds: ui.Cmds<Msg>) {
     match event {
+        .MoveFile(key) => demo.file.apply(key)
         .Axis => demo.vertical = !demo.vertical
         .Direction => demo.rtl = !demo.rtl
         .Activation => demo.automatic = !demo.automatic
@@ -157,5 +158,6 @@ fn keyboard_example(demo: KeyboardDemo, mut v: ui.View<Msg>, p: plasma.Palette, 
             v.text_box("bind","plasma.direction_style(mut v,dir)",.Fill,.Hug,mono)
             v.text_box("handle","keys.directed(dir)",.Fill,.Hug,mono)
         }
+        file_example(demo.file,mut v,p)
     }
 }
