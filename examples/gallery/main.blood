@@ -12,6 +12,12 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
         if s.page == MANAGEMENT { s.management.handle(mut s.root,owner,event,mut cmds) }
         return move cmds
     }
+    if msg is .ShortcutQuery(owner,text) {
+        if s.page == FOCUS && s.root.current() == owner && owner.id() == ui.key("shell").child("reference") {
+            s.focus.query = text.clone()
+        }
+        return move cmds
+    }
     if msg is .Trap(event) {
         if s.page == FOCUS { s.focus.handle(mut s.root,event,mut cmds) }
         return move cmds

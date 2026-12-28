@@ -1,0 +1,63 @@
+namespace plasma
+
+/// Keep commands in display order, with each group's entries together.
+/// A spoken name can expand abbreviations or describe symbols in the user's language.
+pub struct ShortcutEntry {
+    group: str
+    command: str
+    keys: str
+    spoken: str = ""
+}
+
+pub struct ShortcutSheet {
+    dialog: Dialog = Dialog { title: "Keyboard shortcuts", width: 468.0 }
+    filter: str = "Filter shortcuts"
+}
+
+/// Include this and focus_close_id(owner) in the dialog's focus order.
+pub fn shortcut_filter_id(owner: ui.Id) -> ui.Id {
+    dialog_body(owner).child("filter").child("input")
+}
+
+priv fn shortcut_matches(entry: ShortcutEntry, needle: str) -> bool {
+    needle.len == 0 || std.text.contains(std.text.lower(entry.command),needle) ||
+        std.text.contains(std.text.lower(entry.keys),needle) ||
+        std.text.contains(std.text.lower(entry.group),needle) ||
+        std.text.contains(std.text.lower(entry.spoken),needle)
+}
+
+priv fn shortcut_rows<Msg>(mut v: ui.View<Msg>, p: Palette, entries: [ShortcutEntry], query: str, empty: str) {
+    let needle = std.text.lower(query.trim())
+    let heading = type_style(mut v,p.tokens.type_scale.label,ui.FACE_MEDIUM,p.muted)
+    let label = type_style(mut v,p.tokens.type_scale.body,ui.FACE_REGULAR,p.text)
+    let key = type_style(mut v,p.tokens.type_scale.body,ui.FACE_MONO,p.accent)
+    let last = entries.len()
+    for i in 0..entries.len() {
+        let entry = entries[i]
+        if !shortcut_matches(entry,needle) { continue }
+        if last == entries.len() || entries[last].group != entry.group {
+            if entry.group.len != 0 {
+                v.text_box("group${i}",entry.group,.Fill,.Hug,heading)
+                v.describe_heading()
+            }
+        }
+        last = i
+        v.row("entry${i}",ui.Box { gap: p.metrics().gap, align: .Center }) { mut v =>
+            v.text_box("command",entry.command,.Fill,.Hug,label)
+            v.text_box("keys",entry.keys,.Fill,.Hug,key)
+            if entry.spoken.len != 0 { v.describe(0u8,entry.spoken) }
+        }
+    }
+    if last == entries.len() {
+        v.text_box("empty",empty,.Fill,.Hug,label)
+        v.describe_live_polite()
+    }
+}
+
+/// Controlled reference only. Commands never register key bindings or add tab stops.
+@inline
+pub fn ShortcutSheet.body<Msg>(sheet: ShortcutSheet, mut v: ui.View<Msg>, p: Palette, words: Labels,
+    entries: [ShortcutEntry], query: str, edit: |move str| -> Msg) {
+    words.field(mut v,"filter",sheet.filter,query,.None,p,{ move text => edit(move text) })
+    shortcut_rows(mut v,p,entries,query,words.empty)
+}

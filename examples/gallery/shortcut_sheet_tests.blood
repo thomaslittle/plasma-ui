@@ -1,0 +1,54 @@
+namespace gallery.tests
+
+priv fn sheet_step(mut w: ui.Scene<gallery.Msg>, s: gallery.State) {
+    let shell = ui.FakeShell {}
+    let _ = w.step_with(s,mut shell,ui.OutlineText {},gallery.draw)
+}
+
+test "shortcut sheet filters groups, keys and spoken names without making commands actionable" {
+    for compact in [false,true] {
+        for theme in 0..3u64 {
+            let s = gallery.State { page: gallery.FOCUS, compact, theme }
+            let w = ui.Scene.new<gallery.Msg>(920.0,820.0)
+            let open = gallery.sample_id(gallery.FOCUS).child("reference")
+            sheet_step(mut w,s)
+            w.input_with(mut s,.Activate { id: open },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            let owner = s.root.current()
+            let body = plasma.dialog_body(owner.id())
+            let field = plasma.shortcut_filter_id(owner.id())
+            let first = body.child("entry0")
+            let last = body.child("entry3")
+            assert s.root.depth() == 1 && w.focused() == field
+            assert std.text.contains(w.a11y.speak(field),"Filter shortcuts")
+            assert std.text.contains(w.a11y.speak(last.child("keys")),"Control W")
+            assert std.text.contains(w.a11y.speak(first.child("command")),"Next control")
+            w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert w.focused() == plasma.focus_close_id(owner.id())
+            w.input_with(mut s,.Key { key: .Tab, mods: ui.Mods {} },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert w.focused() == field
+            w.input_with(mut s,.Commit { text: "  WoRkSpace " },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert w.a11y.node(body.child("group0")) is .None && w.a11y.node(first.child("command")) is .None
+            assert std.text.contains(w.a11y.speak(body.child("group2")),"Workspace")
+            for query in ["CTRL+W","control w","Close tab"] {
+                ui.dispatch_with(mut w,mut s,.ShortcutQuery(owner,query.clone()),gallery.draw,gallery.on)
+                sheet_step(mut w,s)
+                assert w.a11y.node(body.child("entry2").child("command")) is .None
+                assert std.text.contains(w.a11y.speak(body.child("group3")),"Workspace")
+                assert std.text.contains(w.a11y.speak(last.child("command")),"Close tab")
+            }
+            ui.dispatch_with(mut w,mut s,.ShortcutQuery(owner,"missing"),gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert std.text.contains(w.a11y.speak(body.child("empty")),"No matches")
+            assert w.a11y.node(last.child("command")) is .None
+            w.input_with(mut s,.Key { key: .Escape, mods: ui.Mods {} },gallery.draw,gallery.on)
+            sheet_step(mut w,s)
+            assert s.root.depth() == 0 && s.focus.query.len == 0 && w.focused() == open
+            ui.dispatch_with(mut w,mut s,.ShortcutQuery(owner,"stale"),gallery.draw,gallery.on)
+            assert s.focus.query.len == 0
+        }
+    }
+}
